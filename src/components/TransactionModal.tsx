@@ -1,0 +1,313 @@
+import React, { useState, useEffect } from 'react';
+import { X, Trash2, Calendar, Tag, CreditCard, FileText } from 'lucide-react';
+import { Category, PaymentMethod, Transaction, TransactionType } from '../types';
+import { formatDateYMD } from '../utils/dateAndMoney';
+import { DynamicIcon } from './DynamicIcon';
+
+interface Props {
+  isOpen: boolean;
+  onClose: () => void;
+  categories: Category[];
+  paymentMethods: PaymentMethod[];
+  editingTx: Transaction | null;
+  onSave: (tx: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string) => void;
+  onDelete?: (id: string) => void;
+}
+
+export const TransactionModal: React.FC<Props> = ({
+  isOpen,
+  onClose,
+  categories,
+  paymentMethods,
+  editingTx,
+  onSave,
+  onDelete,
+}) => {
+  const [type, setType] = useState<TransactionType>('expense');
+  const [amountStr, setAmountStr] = useState<string>('');
+  const [categoryId, setCategoryId] = useState<string>('exp_lunch');
+  const [date, setDate] = useState<string>(formatDateYMD(new Date()));
+  const [note, setNote] = useState<string>('');
+  const [paymentMethodId, setPaymentMethodId] = useState<string>('pm_wechat');
+
+  const filteredCats = categories.filter((c) => c.type === type);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingTx) {
+      setType(editingTx.type);
+      setAmountStr(String(editingTx.amount));
+      setCategoryId(editingTx.categoryId);
+      setDate(editingTx.date);
+      setNote(editingTx.note || '');
+      setPaymentMethodId(editingTx.paymentMethodId || '');
+    } else {
+      setType('expense');
+      setAmountStr('');
+      const defaultExp = categories.find((c) => c.type === 'expense')?.id || 'exp_lunch';
+      setCategoryId(defaultExp);
+      setDate(formatDateYMD(new Date()));
+      setNote('');
+      setPaymentMethodId(paymentMethods[0]?.id || '');
+    }
+  }, [isOpen, editingTx, categories, paymentMethods]);
+
+  const handleTypeSwitch = (nextType: TransactionType) => {
+    setType(nextType);
+    const first = categories.find((c) => c.type === nextType);
+    if (first) setCategoryId(first.id);
+  };
+
+  const handleKeyTap = (key: string) => {
+    if (key === 'BACK') {
+      setAmountStr((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (key === 'CLEAR') {
+      setAmountStr('');
+      return;
+    }
+    if (key === '.') {
+      if (amountStr.includes('.')) return;
+      setAmountStr((prev) => (prev === '' ? '0.' : prev + '.'));
+      return;
+    }
+    // Limit to 2 decimal places & max 7 integer digits
+    if (amountStr.includes('.')) {
+      const [, dec] = amountStr.split('.');
+      if (dec && dec.length >= 2) return;
+    } else if (amountStr.length >= 7) {
+      return;
+    }
+    if (amountStr === '0') {
+      setAmountStr(key);
+    } else {
+      setAmountStr((prev) => prev + key);
+    }
+  };
+
+  const handleSubmit = () => {
+    const val = parseFloat(amountStr);
+    if (isNaN(val) || val <= 0) return;
+    onSave(
+      {
+        type,
+        amount: Number(val.toFixed(2)),
+        categoryId,
+        date,
+        note: note.trim(),
+        paymentMethodId: paymentMethodId || undefined,
+        subscriptionId: editingTx?.subscriptionId,
+        billingPeriodKey: editingTx?.billingPeriodKey,
+        originalAmount: editingTx?.originalAmount,
+        originalCurrency: editingTx?.originalCurrency,
+      },
+      editingTx?.id
+    );
+    onClose();
+  };
+
+  if (!isOpen) return null;
+
+  const selectedCat = categories.find((c) => c.id === categoryId) || filteredCats[0];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fadeIn">
+      <div className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] shadow-2xl border-t border-[var(--border-soft)] flex flex-col max-h-[92vh]">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 pt-4 pb-2">
+          <div className="flex rounded-full bg-[var(--bg-subtle)] p-1">
+            <button
+              onClick={() => handleTypeSwitch('expense')}
+              className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-all ${
+                type === 'expense'
+                  ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
+                  : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              花销
+            </button>
+            <button
+              onClick={() => handleTypeSwitch('income')}
+              className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-all ${
+                type === 'income'
+                  ? 'bg-[var(--bg-card)] text-emerald-600 dark:text-emerald-400 shadow-sm'
+                  : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              收入
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {editingTx && onDelete && (
+              <button
+                onClick={() => {
+                  onDelete(editingTx.id);
+                  onClose();
+                }}
+                className="p-2 rounded-full text-rose-500 hover:bg-rose-500/10"
+                title="删除此笔"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="p-2 rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Amount Display Banner */}
+        <div className="mx-5 my-2 px-4 py-3 rounded-2xl bg-[var(--bg-subtle)] flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            {selectedCat && (
+              <div
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-xs"
+                style={{ backgroundColor: selectedCat.color }}
+              >
+                <DynamicIcon name={selectedCat.icon} className="w-5 h-5" />
+              </div>
+            )}
+            <span className="font-semibold text-sm">{selectedCat?.name || '选择分类'}</span>
+          </div>
+          <div className="text-right">
+            <span className="text-xs text-[var(--text-secondary)] mr-1">¥</span>
+            <span
+              className={`text-2xl font-bold tracking-tight ${
+                type === 'income' ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--text-primary)]'
+              }`}
+            >
+              {amountStr || '0.00'}
+            </span>
+          </div>
+        </div>
+
+        {/* Category Grid */}
+        <div className="px-5 py-2 overflow-y-auto max-h-44 no-scrollbar">
+          <div className="grid grid-cols-5 gap-y-3 gap-x-2">
+            {filteredCats.map((cat) => {
+              const active = cat.id === categoryId;
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => setCategoryId(cat.id)}
+                  className="flex flex-col items-center gap-1 group"
+                >
+                  <div
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-all ${
+                      active ? 'text-white scale-105 shadow-md' : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                    style={active ? { backgroundColor: cat.color } : undefined}
+                  >
+                    <DynamicIcon name={cat.icon} className="w-5 h-5" />
+                  </div>
+                  <span
+                    className={`text-[11px] truncate max-w-full ${
+                      active ? 'font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {cat.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Date, Payment Tag & Note */}
+        <div className="px-5 py-2.5 space-y-2 border-t border-[var(--border-soft)]">
+          <div className="flex items-center gap-2">
+            {/* Date Picker */}
+            <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium cursor-pointer shrink-0">
+              <Calendar className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => e.target.value && setDate(e.target.value)}
+                className="bg-transparent outline-none text-xs text-[var(--text-primary)]"
+              />
+            </label>
+
+            {/* Payment Method Tag Selector */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              <CreditCard className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0 ml-1" />
+              <button
+                onClick={() => setPaymentMethodId('')}
+                className={`px-2.5 py-1 rounded-lg text-xs whitespace-nowrap transition-all ${
+                  paymentMethodId === ''
+                    ? 'bg-[var(--accent)] text-white font-medium'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                }`}
+              >
+                不限渠道
+              </button>
+              {paymentMethods.map((pm) => (
+                <button
+                  key={pm.id}
+                  onClick={() => setPaymentMethodId(pm.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs whitespace-nowrap transition-all ${
+                    paymentMethodId === pm.id
+                      ? 'text-white font-medium shadow-xs'
+                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                  }`}
+                  style={paymentMethodId === pm.id ? { backgroundColor: pm.color } : undefined}
+                >
+                  {pm.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Note input */}
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--bg-subtle)]">
+            <FileText className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="写点备注（如：和朋友吃火锅、买抽纸）..."
+              className="w-full bg-transparent text-xs outline-none text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+            />
+          </div>
+        </div>
+
+        {/* Fast Numpad */}
+        <div className="grid grid-cols-4 gap-2 px-5 pt-1 pb-6 bg-[var(--bg-card)]">
+          {['7', '8', '9', 'BACK', '4', '5', '6', 'CLEAR', '1', '2', '3'].map((k) => (
+            <button
+              key={k}
+              onClick={() => handleKeyTap(k)}
+              className="h-12 rounded-2xl bg-[var(--bg-subtle)] active:scale-95 text-base font-semibold text-[var(--text-primary)] flex items-center justify-center transition-transform"
+            >
+              {k === 'BACK' ? '⌫' : k === 'CLEAR' ? '清空' : k}
+            </button>
+          ))}
+          <button
+            onClick={handleSubmit}
+            disabled={!parseFloat(amountStr)}
+            className="row-span-2 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white font-bold text-sm shadow-md active:scale-95 transition-all flex flex-col items-center justify-center"
+          >
+            <span>{editingTx ? '保存' : '完成'}</span>
+            <span className="text-[11px] font-normal opacity-85 mt-0.5">记一笔</span>
+          </button>
+          <button
+            onClick={() => handleKeyTap('0')}
+            className="col-span-2 h-12 rounded-2xl bg-[var(--bg-subtle)] active:scale-95 text-base font-semibold text-[var(--text-primary)]"
+          >
+            0
+          </button>
+          <button
+            onClick={() => handleKeyTap('.')}
+            className="h-12 rounded-2xl bg-[var(--bg-subtle)] active:scale-95 text-lg font-bold text-[var(--text-primary)]"
+          >
+            .
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

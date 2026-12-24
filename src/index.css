@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-page: #F6F7FB;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #F0F2F8;
+  --text-primary: #1E2433;
+  --text-secondary: #647087;
+  --border-soft: #E6E9F2;
+  --accent: #5B6EE1;
+}
+
+.dark {
+  --bg-page: #0F131D;
+  --bg-card: #181E2C;
+  --bg-subtle: #222A3D;
+  --text-primary: #F1F4FA;
+  --text-secondary: #94A0B8;
+  --border-soft: #283147;
+  --accent: #7485F2;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
+  overscroll-behavior-y: none;
+}
+
+/* Hide scrollbars while keeping smooth scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -1,0 +1,205 @@
+import React, { useMemo, useState } from 'react';
+import { X, Search, Filter } from 'lucide-react';
+import { AppData, Transaction } from '../types';
+import { formatMoney } from '../utils/dateAndMoney';
+import { DynamicIcon } from './DynamicIcon';
+
+interface Props {
+  isOpen: boolean;
+  onClose: () => void;
+  data: AppData;
+  onEditTx: (tx: Transaction) => void;
+}
+
+export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }) => {
+  const [keyword, setKeyword] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income'>('all');
+  const [catFilter, setCatFilter] = useState<string>('all');
+  const [pmFilter, setPmFilter] = useState<string>('all');
+
+  const catMap = useMemo(() => {
+    const m = new Map(data.categories.map((c) => [c.id, c]));
+    return m;
+  }, [data.categories]);
+
+  const pmMap = useMemo(() => {
+    const m = new Map(data.paymentMethods.map((p) => [p.id, p]));
+    return m;
+  }, [data.paymentMethods]);
+
+  const results = useMemo(() => {
+    const kw = keyword.trim().toLowerCase();
+    return data.transactions
+      .filter((tx) => {
+        if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+        if (catFilter !== 'all' && tx.categoryId !== catFilter) return false;
+        if (pmFilter !== 'all' && tx.paymentMethodId !== pmFilter) return false;
+        if (kw) {
+          const catName = catMap.get(tx.categoryId)?.name.toLowerCase() || '';
+          const pmName = tx.paymentMethodId
+            ? pmMap.get(tx.paymentMethodId)?.name.toLowerCase() || ''
+            : '';
+          const matchNote = tx.note.toLowerCase().includes(kw);
+          const matchAmount = String(tx.amount).includes(kw);
+          if (!matchNote && !catName.includes(kw) && !pmName.includes(kw) && !matchAmount) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => (b.date === a.date ? b.createdAt - a.createdAt : b.date.localeCompare(a.date)));
+  }, [data.transactions, keyword, typeFilter, catFilter, pmFilter, catMap, pmMap]);
+
+  const summary = useMemo(() => {
+    let exp = 0;
+    let inc = 0;
+    results.forEach((r) => {
+      if (r.type === 'expense') exp += r.amount;
+      else inc += r.amount;
+    });
+    return { exp: Number(exp.toFixed(2)), inc: Number(inc.toFixed(2)) };
+  }, [results]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-page)]">
+      {/* Top Search Bar */}
+      <div className="px-4 pt-4 pb-3 bg-[var(--bg-card)] border-b border-[var(--border-soft)] space-y-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex-1 flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)]">
+            <Search className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            <input
+              type="text"
+              autoFocus
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="搜备注关键词、分类、金额（如：火锅、Gemini）"
+              className="w-full bg-transparent text-xs outline-none"
+            />
+            {keyword && (
+              <button onClick={() => setKeyword('')} className="text-[var(--text-secondary)]">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <button
+            onClick={onClose}
+            className="px-3 py-2 text-xs font-semibold text-[var(--text-secondary)]"
+          >
+            关闭
+          </button>
+        </div>
+
+        {/* Multi-dimensional Filters */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar text-xs">
+          <Filter className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as 'all' | 'expense' | 'income')}
+            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none"
+          >
+            <option value="all">全部收支</option>
+            <option value="expense">仅看花销</option>
+            <option value="income">仅看收入</option>
+          </select>
+
+          <select
+            value={catFilter}
+            onChange={(e) => setCatFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none"
+          >
+            <option value="all">全部分类</option>
+            {data.categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.type === 'income' ? '[收] ' : ''}
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={pmFilter}
+            onChange={(e) => setPmFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none"
+          >
+            <option value="all">全部支付渠道</option>
+            {data.paymentMethods.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Live Filtered Summary */}
+        <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] pt-1">
+          <span>共找到 {results.length} 笔记录</span>
+          <div className="flex items-center gap-3">
+            <span>支出合计 <strong className="text-[var(--text-primary)]">{formatMoney(summary.exp)}</strong></span>
+            {summary.inc > 0 && (
+              <span>收入合计 <strong className="text-emerald-600">{formatMoney(summary.inc)}</strong></span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Results List */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-2">
+        {results.length === 0 ? (
+          <div className="text-center py-16 text-xs text-[var(--text-secondary)]">
+            没有符合筛选条件的账单记录
+          </div>
+        ) : (
+          results.map((tx) => {
+            const cat = catMap.get(tx.categoryId);
+            const pm = tx.paymentMethodId ? pmMap.get(tx.paymentMethodId) : undefined;
+            return (
+              <button
+                key={tx.id}
+                onClick={() => {
+                  onClose();
+                  onEditTx(tx);
+                }}
+                className="w-full p-3.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] flex items-center justify-between text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0"
+                    style={{ backgroundColor: cat?.color || '#98A0AE' }}
+                  >
+                    <DynamicIcon name={cat?.icon || 'MoreHorizontal'} className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold truncate">{cat?.name || '分类'}</span>
+                      {pm && (
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[10px] font-medium"
+                          style={{ backgroundColor: `${pm.color}1C`, color: pm.color }}
+                        >
+                          {pm.name}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                      {tx.date} {tx.note ? `· ${tx.note}` : ''}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={`text-sm font-bold shrink-0 ml-2 ${
+                    tx.type === 'income' ? 'text-emerald-600' : ''
+                  }`}
+                >
+                  {tx.type === 'income' ? '+' : '-'}
+                  {formatMoney(tx.amount)}
+                </span>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};
