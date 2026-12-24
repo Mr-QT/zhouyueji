@@ -9,6 +9,7 @@ import {
   ExchangeRateConfig,
   MonthlyCalcMode,
   PaymentMethod,
+  SavingsConfig,
   SubscriptionItem,
   SubscriptionStatus,
   ThemeMode,
@@ -17,8 +18,12 @@ import {
 import {
   applyAutoSubscriptionBilling,
   buildSampleDemoData,
+  formatDateYMD,
+  formatMonthYM,
+  getWeekRange,
   loadAppData,
   saveAppData,
+  syncSavingsReminderToNative,
 } from './utils/dateAndMoney';
 import { WeeklyTab } from './components/WeeklyTab';
 import { SubscriptionsTab } from './components/SubscriptionsTab';
@@ -27,6 +32,7 @@ import { SettingsTab } from './components/SettingsTab';
 import { TransactionModal } from './components/TransactionModal';
 import { SearchModal } from './components/SearchModal';
 import { UpdateModal } from './components/UpdateModal';
+import { SavingsVaultModal } from './components/SavingsVaultModal';
 import { checkAppUpdate, ReleaseCheckResult } from './utils/updater';
 import { popTopBackHandler } from './utils/backStack';
 
@@ -46,6 +52,7 @@ export const App: React.FC = () => {
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isSavingsOpen, setIsSavingsOpen] = useState(false);
   const [openBudgetInSettings, setOpenBudgetInSettings] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [latestRelease, setLatestRelease] = useState<ReleaseCheckResult | null>(null);
@@ -131,6 +138,8 @@ export const App: React.FC = () => {
     if (params.get('theme') === 'dark') {
       setData((prev) => ({ ...prev, theme: 'dark' }));
     }
+    // Sync scheduled savings reminder on app boot
+    syncSavingsReminderToNative(data.savings.reminder, data.savings.monthlyGoal);
     // Silent background check for new GitHub Release on launch
     checkAppUpdate()
       .then((res) => {
@@ -239,6 +248,73 @@ export const App: React.FC = () => {
     showToast(`订阅状态已切换为：${label}`);
   };
 
+  const handleSettleVariableBill = (
+    sub: SubscriptionItem,
+    actualAmountCNY: number,
+    noteDetail: string
+  ) => {
+    const ym = formatMonthYM(new Date());
+    const periodKey = `${sub.id}_${ym}`;
+    setData((prev) => {
+      const filteredTxs = prev.transactions.filter((t) => t.billingPeriodKey !== periodKey);
+      const nextKeys = Array.from(new Set([...prev.processedBillingKeys, periodKey]));
+      if (actualAmountCNY <= 0) {
+        return {
+          ...prev,
+          transactions: filteredTxs,
+          processedBillingKeys: nextKeys,
+        };
+      }
+      const settledTx: Transaction = {
+        id: `tx_var_${periodKey}_${Date.now().toString(36)}`,
+        type: 'expense',
+        amount: actualAmountCNY,
+        categoryId: sub.categoryId || 'exp_subscription',
+        date: formatDateYMD(new Date()),
+        note: `${sub.name}（${noteDetail}）`,
+        paymentMethodId: sub.paymentMethodId,
+        subscriptionId: sub.id,
+        billingPeriodKey: periodKey,
+        createdAt: Date.now(),
+      };
+      return {
+        ...prev,
+        transactions: [settledTx, ...filteredTxs],
+        processedBillingKeys: nextKeys,
+      };
+    });
+    showToast(
+      actualAmountCNY <= 0
+        ? `已标记「${sub.name}」本月未超额 (0元免扣)`
+        : `已将「${sub.name}」本月实付 ¥${actualAmountCNY} 记入账单`
+    );
+  };
+
+  const handleUpdateSavings = (savings: SavingsConfig) => {
+    setData((prev) => ({ ...prev, savings }));
+  };
+
+  const handleApplyRecommendedBudgets = (savings: SavingsConfig, budgets: BudgetConfig) => {
+    setData((prev) => ({ ...prev, savings, budgets }));
+  };
+
+  // Compute current week's remaining unspent daily budget buffer for quick deposit suggestion
+  const curWeek = getWeekRange(new Date());
+  const curWeekDailySpent = data.transactions
+    .filter(
+      (t) =>
+        t.type === 'expense' &&
+        t.date >= curWeek.startStr &&
+        t.date <= curWeek.endStr &&
+        !t.subscriptionId &&
+        t.categoryId !== 'exp_subscription'
+    )
+    .reduce((s, t) => s + t.amount, 0);
+  const weeklyUnspentBuffer =
+    data.budgets.weeklyTotal > curWeekDailySpent
+      ? Number((data.budgets.weeklyTotal - curWeekDailySpent).toFixed(2))
+      : 0;
+
   const handleUpdateRates = (exchangeRates: ExchangeRateConfig) => {
     setData((prev) => ({ ...prev, exchangeRates }));
   };
@@ -316,6 +392,7 @@ export const App: React.FC = () => {
           }}
           onOpenSearch={() => setIsSearchOpen(true)}
           onOpenBudgetSettings={handleOpenBudgetSettings}
+          onOpenSavingsVault={() => setIsSavingsOpen(true)}
           onLoadDemoData={handleLoadDemo}
         />
       )}
@@ -326,6 +403,7 @@ export const App: React.FC = () => {
           onSaveSubscription={handleSaveSubscription}
           onDeleteSubscription={handleDeleteSubscription}
           onChangeStatus={handleChangeSubStatus}
+          onSettleVariableBill={handleSettleVariableBill}
           onUpdateExchangeRates={handleUpdateRates}
           onShowToast={showToast}
         />
@@ -456,6 +534,16 @@ export const App: React.FC = () => {
       <UpdateModal
         release={isUpdateModalOpen ? latestRelease : null}
         onClose={() => setIsUpdateModalOpen(false)}
+      />
+
+      <SavingsVaultModal
+        isOpen={isSavingsOpen}
+        onClose={() => setIsSavingsOpen(false)}
+        data={data}
+        weeklyUnspentBuffer={weeklyUnspentBuffer}
+        onUpdateSavings={handleUpdateSavings}
+        onApplyRecommendedBudgets={handleApplyRecommendedBudgets}
+        onShowToast={showToast}
       />
     </div>
   );

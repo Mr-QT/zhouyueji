@@ -6,6 +6,8 @@ import {
   BillingCycle,
   CurrencyCode,
   ExchangeRateConfig,
+  SavingsConfig,
+  SavingsReminderConfig,
   SubscriptionItem,
   Transaction,
 } from '../types';
@@ -36,10 +38,9 @@ export function parseYMD(ymd: string): Date {
   return new Date(y, (m || 1) - 1, d || 1);
 }
 
-/** Returns Monday 00:00:00 of the week containing `date` */
 export function getWeekMonday(date: Date): Date {
   const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const day = d.getDay(); // 0 = Sun, 1 = Mon...
+  const day = d.getDay();
   const diff = day === 0 ? -6 : 1 - day;
   d.setDate(d.getDate() + diff);
   return d;
@@ -82,7 +83,7 @@ export function convertToCNY(amount: number, currency: CurrencyCode, rates: Reco
 }
 
 export function getMonthlyEquivalentCNY(sub: SubscriptionItem, rates: Record<CurrencyCode, number>): number {
-  const cny = convertToCNY(sub.amount, sub.currency, rates);
+  const cny = convertToCNY(sub.amount || 0, sub.currency, rates);
   if (sub.cycle === 'monthly') return cny;
   if (sub.cycle === 'quarterly') return Number((cny / 3).toFixed(2));
   return Number((cny / 12).toFixed(2));
@@ -103,7 +104,6 @@ export function clampBillingDay(year: number, month1Based: number, billingDay: n
   return Math.min(Math.max(1, billingDay), maxDay);
 }
 
-/** Check if a given YYYY-MM is a billing month for a subscription */
 export function isBillingMonth(sub: SubscriptionItem, targetYM: string): boolean {
   const [sy, sm] = (sub.startMonth || targetYM).split('-').map(Number);
   const [ty, tm] = targetYM.split('-').map(Number);
@@ -114,7 +114,6 @@ export function isBillingMonth(sub: SubscriptionItem, targetYM: string): boolean
   return diffMonths % 12 === 0;
 }
 
-/** Compute next billing date & days left from `today` */
 export function getNextBillingInfo(sub: SubscriptionItem, today: Date = new Date()): { nextDateStr: string; daysLeft: number } {
   const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   for (let offset = 0; offset <= 24; offset++) {
@@ -132,8 +131,9 @@ export function getNextBillingInfo(sub: SubscriptionItem, today: Date = new Date
 }
 
 /**
- * Auto-billing engine: checks active subscriptions from their startMonth (up to current month)
- * and generates expense records on or after their billingDay if not yet in processedBillingKeys.
+ * Auto-billing engine:
+ * Only auto-generates fixed subscriptions (`billingMode !== 'variable'`).
+ * Variable usage bills (like SCU campus network) wait for user confirmation / overage check.
  */
 export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Date()): AppData {
   const todayYMD = formatDateYMD(today);
@@ -144,9 +144,10 @@ export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Da
 
   for (const sub of data.subscriptions) {
     if (sub.status !== 'active') continue;
+    if (sub.billingMode === 'variable') continue; // Do not auto-charge variable usage items!
+
     const [sy, sm] = (sub.startMonth || currentYM).split('-').map(Number);
     const [cy, cm] = currentYM.split('-').map(Number);
-    // Scan at most last 12 months up to current month to avoid huge historical floods
     const totalDiff = (cy - sy) * 12 + (cm - sm);
     const startOffset = Math.max(0, totalDiff - 12);
 
@@ -157,7 +158,7 @@ export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Da
 
       const day = clampBillingDay(d.getFullYear(), d.getMonth() + 1, sub.billingDay);
       const billDateStr = formatDateYMD(new Date(d.getFullYear(), d.getMonth(), day));
-      if (billDateStr > todayYMD) continue; // Not reached billing day yet
+      if (billDateStr > todayYMD) continue;
 
       const periodKey = `${sub.id}_${ym}`;
       if (processedSet.has(periodKey)) continue;
@@ -190,9 +191,25 @@ export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Da
   };
 }
 
+export function createDefaultSavingsConfig(): SavingsConfig {
+  return {
+    monthlyGoal: 500,
+    expectedMonthlyIncome: 2000,
+    records: [],
+    reminder: {
+      enabled: false,
+      mode: 'monthly',
+      dayOfMonth: 1,
+      dayOfWeek: 7,
+      hour: 10,
+      minute: 0,
+    },
+  };
+}
+
 export function createInitialAppData(): AppData {
   return {
-    version: 1,
+    version: 2,
     theme: 'light',
     monthlyCalcMode: 'actual',
     categories: DEFAULT_CATEGORIES,
@@ -200,8 +217,8 @@ export function createInitialAppData(): AppData {
     transactions: [],
     subscriptions: [],
     budgets: {
-      weeklyTotal: 600,
-      monthlyTotal: 3000,
+      weeklyTotal: 500,
+      monthlyTotal: 2500,
       categoryWeekly: {},
     },
     exchangeRates: {
@@ -209,6 +226,7 @@ export function createInitialAppData(): AppData {
       lastUpdated: '默认基准汇率',
       manualOverrides: {},
     },
+    savings: createDefaultSavingsConfig(),
     processedBillingKeys: [],
   };
 }
@@ -219,6 +237,14 @@ export function loadAppData(): AppData {
     if (!raw) return createInitialAppData();
     const parsed = JSON.parse(raw) as Partial<AppData>;
     const init = createInitialAppData();
+    const defaultSav = createDefaultSavingsConfig();
+
+    // Ensure any newly added system payment methods (like 川大一卡通) exist
+    const existingPms = parsed.paymentMethods?.length ? [...parsed.paymentMethods] : init.paymentMethods;
+    if (!existingPms.some((p) => p.id === 'pm_campus')) {
+      existingPms.splice(2, 0, { id: 'pm_campus', name: '川大一卡通', color: '#C96F6F' });
+    }
+
     const merged: AppData = {
       ...init,
       ...parsed,
@@ -232,8 +258,17 @@ export function loadAppData(): AppData {
         ...(parsed.exchangeRates || {}),
         ratesToCNY: { ...DEFAULT_RATES_TO_CNY, ...(parsed.exchangeRates?.ratesToCNY || {}) },
       },
+      savings: {
+        ...defaultSav,
+        ...(parsed.savings || {}),
+        records: Array.isArray(parsed.savings?.records) ? parsed.savings!.records : [],
+        reminder: {
+          ...defaultSav.reminder,
+          ...(parsed.savings?.reminder || {}),
+        },
+      },
       categories: parsed.categories?.length ? parsed.categories : init.categories,
-      paymentMethods: parsed.paymentMethods?.length ? parsed.paymentMethods : init.paymentMethods,
+      paymentMethods: existingPms,
       transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
       subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
       processedBillingKeys: Array.isArray(parsed.processedBillingKeys) ? parsed.processedBillingKeys : [],
@@ -252,7 +287,58 @@ export function saveAppData(data: AppData): void {
   }
 }
 
-/** Fetch live exchange rates with fallback, respecting user manual overrides unless forceAll=true */
+/** Bridge helper: configure Android native savings notification schedule */
+export function syncSavingsReminderToNative(
+  reminder: SavingsReminderConfig,
+  monthlyGoal: number
+): void {
+  try {
+    const bridge = (window as any).ZhouYueJiNative;
+    if (bridge && typeof bridge.configureSavingsReminder === 'function') {
+      const payload = {
+        ...reminder,
+        title: '💰 周月记 · 存钱目标提醒',
+        body:
+          reminder.mode === 'weekly'
+            ? `本周记账复盘时间到！快看看周预算省下了多少钱，顺手转入小金库吧（月目标 ¥${monthlyGoal || 0}）。`
+            : `今天是每月存钱日！记得先转存本月目标 ¥${monthlyGoal || 0} 到小金库，先存后花更省钱！`,
+      };
+      bridge.configureSavingsReminder(JSON.stringify(payload));
+    }
+  } catch {
+    // ignore on web
+  }
+}
+
+export function triggerNativeTestNotification(monthlyGoal: number): boolean {
+  try {
+    const bridge = (window as any).ZhouYueJiNative;
+    if (bridge && typeof bridge.sendTestNotification === 'function') {
+      bridge.sendTestNotification(
+        '💰 周月记 · 存钱提醒测试',
+        `通知功能正常！到设定时间将准时提醒你完成每月 ¥${monthlyGoal || 500} 存款目标。`
+      );
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function openPortalUrl(url: string, title = '自助查账'): void {
+  try {
+    const bridge = (window as any).ZhouYueJiNative;
+    if (bridge && typeof bridge.openEmbeddedPortal === 'function') {
+      bridge.openEmbeddedPortal(url, title);
+      return;
+    }
+  } catch {
+    // fallback
+  }
+  window.open(url, '_blank');
+}
+
 export async function fetchLiveExchangeRates(
   current: ExchangeRateConfig,
   respectManual = false
@@ -317,7 +403,6 @@ export async function fetchLiveExchangeRates(
   }
 }
 
-/** Export JSON Backup on Android Native or Web Browser */
 export async function exportBackupJSON(data: AppData): Promise<string> {
   const filename = `周月记备份_${formatDateYMD(new Date())}.json`;
   const content = JSON.stringify(data, null, 2);
@@ -360,6 +445,7 @@ export function validateAndNormalizeBackup(rawText: string): AppData {
     throw new Error('备份文件格式不正确');
   }
   const init = createInitialAppData();
+  const defSav = createDefaultSavingsConfig();
   return {
     ...init,
     ...parsed,
@@ -369,29 +455,55 @@ export function validateAndNormalizeBackup(rawText: string): AppData {
       ...(parsed.exchangeRates || {}),
       ratesToCNY: { ...DEFAULT_RATES_TO_CNY, ...(parsed.exchangeRates?.ratesToCNY || {}) },
     },
+    savings: {
+      ...defSav,
+      ...(parsed.savings || {}),
+      records: Array.isArray(parsed.savings?.records) ? parsed.savings.records : [],
+      reminder: { ...defSav.reminder, ...(parsed.savings?.reminder || {}) },
+    },
   };
 }
 
-/** Generate rich sample data anchored around `today` for instant preview / demo */
 export function buildSampleDemoData(today: Date = new Date()): AppData {
   const base = createInitialAppData();
   const ym = formatMonthYM(today);
   const prevMonthDate = new Date(today.getFullYear(), today.getMonth() - 1, 15);
   const prevYM = formatMonthYM(prevMonthDate);
   const week = getWeekRange(today);
-  const lastWeek = getWeekRange(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7));
 
-  const d0 = week.days[0]; // Mon
-  const d1 = week.days[1]; // Tue
-  const d2 = week.days[2]; // Wed
+  const d0 = week.days[0];
+  const d1 = week.days[1];
+  const d2 = week.days[2];
   const d3 = week.days[Math.min(3, week.days.indexOf(formatDateYMD(today)) >= 0 ? week.days.indexOf(formatDateYMD(today)) : 3)];
 
   const subscriptions: SubscriptionItem[] = [
+    {
+      id: 'sub_scu_net',
+      name: '川大校园网（按量）',
+      icon: 'Wifi',
+      color: '#5B8FD9',
+      billingMode: 'variable',
+      amount: 15,
+      currency: 'CNY',
+      cycle: 'monthly',
+      billingDay: 28,
+      startMonth: ym,
+      paymentMethodId: 'pm_campus',
+      categoryId: 'exp_subscription',
+      status: 'active',
+      note: '超出90小时免费额度按 0.2元/小时 结算',
+      portalUrl: 'https://serv.scu.edu.cn/',
+      freeQuota: 90,
+      unitPrice: 0.2,
+      unitName: '小时',
+      createdAt: Date.now() - 86400000 * 10,
+    },
     {
       id: 'sub_gemini',
       name: 'Gemini Pro',
       icon: 'Sparkles',
       color: '#687CE8',
+      billingMode: 'fixed',
       amount: 19.99,
       currency: 'USD',
       cycle: 'monthly',
@@ -408,6 +520,7 @@ export function buildSampleDemoData(today: Date = new Date()): AppData {
       name: '手机话费月租',
       icon: 'Smartphone',
       color: '#6AA59A',
+      billingMode: 'fixed',
       amount: 39,
       currency: 'CNY',
       cycle: 'monthly',
@@ -418,54 +531,6 @@ export function buildSampleDemoData(today: Date = new Date()): AppData {
       status: 'active',
       note: '5G 流量套餐',
       createdAt: Date.now() - 86400000 * 25,
-    },
-    {
-      id: 'sub_icloud',
-      name: 'iCloud+ 200GB',
-      icon: 'Cloud',
-      color: '#6C98C9',
-      amount: 21,
-      currency: 'CNY',
-      cycle: 'monthly',
-      billingDay: Math.min(28, today.getDate() + 3),
-      startMonth: ym,
-      paymentMethodId: 'pm_alipay',
-      categoryId: 'exp_subscription',
-      status: 'active',
-      note: '照片云备份',
-      createdAt: Date.now() - 86400000 * 15,
-    },
-    {
-      id: 'sub_bilibili',
-      name: 'B站大会员',
-      icon: 'Tv',
-      color: '#DB869C',
-      amount: 108,
-      currency: 'CNY',
-      cycle: 'yearly',
-      billingDay: 10,
-      startMonth: ym,
-      paymentMethodId: 'pm_alipay',
-      categoryId: 'exp_subscription',
-      status: 'active',
-      note: '年卡折算 ¥9/月',
-      createdAt: Date.now() - 86400000 * 12,
-    },
-    {
-      id: 'sub_music',
-      name: '网易云黑胶VIP',
-      icon: 'Music',
-      color: '#CF7474',
-      amount: 15,
-      currency: 'CNY',
-      cycle: 'monthly',
-      billingDay: 18,
-      startMonth: prevYM,
-      paymentMethodId: 'pm_wechat',
-      categoryId: 'exp_subscription',
-      status: 'paused',
-      note: '近期少听，暂时停订',
-      createdAt: Date.now() - 86400000 * 30,
     },
   ];
 
@@ -483,112 +548,40 @@ export function buildSampleDemoData(today: Date = new Date()): AppData {
     {
       id: 'tx_demo_2',
       type: 'expense',
-      amount: 26,
+      amount: 22,
       categoryId: 'exp_lunch',
-      date: d3,
-      note: '隆江猪脚饭加卤蛋',
-      paymentMethodId: 'pm_wechat',
-      createdAt: Date.now() - 3600000 * 2,
+      date: d2,
+      note: '江安食堂二楼自选餐',
+      paymentMethodId: 'pm_campus',
+      createdAt: Date.now() - 86400000,
     },
     {
       id: 'tx_demo_3',
       type: 'expense',
       amount: 45.8,
       categoryId: 'exp_daily',
-      date: d2,
-      note: '抽纸一提 + 洗衣液补充装',
+      date: d1,
+      note: '抽纸一提 + 洗衣液',
       paymentMethodId: 'pm_alipay',
-      createdAt: Date.now() - 86400000 * 1,
+      createdAt: Date.now() - 86400000 * 2,
     },
     {
       id: 'tx_demo_4',
       type: 'expense',
-      amount: 34,
-      categoryId: 'exp_dinner',
-      date: d2,
-      note: '番茄牛腩米线',
-      paymentMethodId: 'pm_wechat',
-      createdAt: Date.now() - 86400000 * 1 - 3600000,
-    },
-    {
-      id: 'tx_demo_5',
-      type: 'expense',
-      amount: 14.5,
-      categoryId: 'exp_snack',
-      date: d1,
-      note: '生椰拿铁',
-      paymentMethodId: 'pm_wechat',
-      createdAt: Date.now() - 86400000 * 2,
-    },
-    {
-      id: 'tx_demo_6',
-      type: 'expense',
-      amount: 24,
-      categoryId: 'exp_lunch',
-      date: d1,
-      note: '自选快餐两荤一素',
-      paymentMethodId: 'pm_alipay',
-      createdAt: Date.now() - 86400000 * 2 - 7200000,
-    },
-    {
-      id: 'tx_demo_7',
-      type: 'expense',
-      amount: 88,
+      amount: 32,
       categoryId: 'exp_dinner',
       date: d0,
-      note: '和室友吃烤鱼 AA',
+      note: '番茄牛腩米线',
       paymentMethodId: 'pm_wechat',
       createdAt: Date.now() - 86400000 * 3,
     },
     {
-      id: 'tx_demo_8',
-      type: 'expense',
-      amount: 16,
-      categoryId: 'exp_transport',
-      date: d0,
-      note: '地铁通勤周卡充值',
-      paymentMethodId: 'pm_alipay',
-      createdAt: Date.now() - 86400000 * 3 - 3600000,
-    },
-    // Last week items for week-over-week comparison
-    {
-      id: 'tx_demo_lw1',
-      type: 'expense',
-      amount: 168,
-      categoryId: 'exp_dinner',
-      date: lastWeek.days[5],
-      note: '周末聚餐火锅',
-      paymentMethodId: 'pm_wechat',
-      createdAt: Date.now() - 86400000 * 8,
-    },
-    {
-      id: 'tx_demo_lw2',
-      type: 'expense',
-      amount: 79,
-      categoryId: 'exp_daily',
-      date: lastWeek.days[3],
-      note: '电动牙刷刷头 & 洗发水',
-      paymentMethodId: 'pm_alipay',
-      createdAt: Date.now() - 86400000 * 10,
-    },
-    {
-      id: 'tx_demo_lw3',
-      type: 'expense',
-      amount: 92,
-      categoryId: 'exp_lunch',
-      date: lastWeek.days[1],
-      note: '工作日午餐汇总',
-      paymentMethodId: 'pm_wechat',
-      createdAt: Date.now() - 86400000 * 12,
-    },
-    // Monthly income record
-    {
       id: 'tx_demo_inc1',
       type: 'income',
-      amount: 4500,
-      categoryId: 'inc_salary',
+      amount: 2200,
+      categoryId: 'inc_allowance',
       date: `${ym}-01`,
-      note: '本月生活费 / 薪资入账',
+      note: '本月生活费入账',
       paymentMethodId: 'pm_bank',
       createdAt: Date.now() - 86400000 * 18,
     },
@@ -599,12 +592,33 @@ export function buildSampleDemoData(today: Date = new Date()): AppData {
     subscriptions,
     transactions,
     budgets: {
-      weeklyTotal: 500,
-      monthlyTotal: 2600,
+      weeklyTotal: 350,
+      monthlyTotal: 1700,
       categoryWeekly: {
-        exp_lunch: 140,
-        exp_dinner: 180,
-        exp_daily: 100,
+        exp_lunch: 110,
+        exp_dinner: 120,
+        exp_daily: 80,
+      },
+    },
+    savings: {
+      monthlyGoal: 500,
+      expectedMonthlyIncome: 2200,
+      records: [
+        {
+          id: 'sav_demo_1',
+          amount: 500,
+          date: `${ym}-02`,
+          note: '月初先存后花 · 固定存款',
+          createdAt: Date.now() - 86400000 * 16,
+        },
+      ],
+      reminder: {
+        enabled: true,
+        mode: 'monthly',
+        dayOfMonth: 2,
+        dayOfWeek: 7,
+        hour: 10,
+        minute: 0,
       },
     },
   };

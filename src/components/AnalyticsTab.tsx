@@ -72,13 +72,20 @@ export const AnalyticsTab: React.FC<Props> = ({
   const curYM = formatMonthYM(targetMonthDate);
   const prevYM = formatMonthYM(prevMonthDate);
 
-  // Active subscriptions monthly amortized total
+  // Active fixed subscriptions monthly amortized total
   const amortizedSubTotal = useMemo(() => {
     const sum = data.subscriptions
-      .filter((s) => s.status === 'active')
+      .filter((s) => s.status === 'active' && s.billingMode !== 'variable')
       .reduce((acc, s) => acc + getMonthlyEquivalentCNY(s, data.exchangeRates.ratesToCNY), 0);
     return Number(sum.toFixed(2));
   }, [data.subscriptions, data.exchangeRates.ratesToCNY]);
+
+  const monthSavedAmount = useMemo(() => {
+    const sum = data.savings.records
+      .filter((r) => r.date.startsWith(curYM))
+      .reduce((acc, r) => acc + r.amount, 0);
+    return Number(sum.toFixed(2));
+  }, [data.savings.records, curYM]);
 
   // Compute Analytics Data
   const stats = useMemo(() => {
@@ -395,6 +402,11 @@ export const AnalyticsTab: React.FC<Props> = ({
                 <strong className="text-emerald-600 dark:text-emerald-400">
                   {formatMoney(stats.totalIncome - stats.totalExpense)}
                 </strong>
+              </div>
+            )}
+            {scope === 'month' && monthSavedAmount > 0 && (
+              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
+                该月已存入小金库 {formatMoney(monthSavedAmount)}
               </div>
             )}
           </div>

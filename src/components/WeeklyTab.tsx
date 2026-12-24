@@ -8,11 +8,14 @@ import {
   Repeat,
   AlertCircle,
   Plus,
+  PiggyBank,
+  Bell,
 } from 'lucide-react';
 import { AppData, Category, PaymentMethod, Transaction } from '../types';
 import {
   formatDateYMD,
   formatMoney,
+  formatMonthYM,
   getWeekdayCN,
   getWeekRange,
 } from '../utils/dateAndMoney';
@@ -27,6 +30,7 @@ interface Props {
   onOpenAdd: () => void;
   onOpenSearch: () => void;
   onOpenBudgetSettings: () => void;
+  onOpenSavingsVault: () => void;
   onLoadDemoData: () => void;
 }
 
@@ -39,6 +43,7 @@ export const WeeklyTab: React.FC<Props> = ({
   onOpenAdd,
   onOpenSearch,
   onOpenBudgetSettings,
+  onOpenSavingsVault,
   onLoadDemoData,
 }) => {
   const week = useMemo(() => getWeekRange(weekAnchor), [weekAnchor]);
@@ -135,6 +140,20 @@ export const WeeklyTab: React.FC<Props> = ({
   }, [weekTxs]);
 
   const weekLabel = `${week.startStr.slice(5).replace('-', '/')} - ${week.endStr.slice(5).replace('-', '/')}`;
+
+  const currentYM = formatMonthYM(new Date());
+  const { monthSaved, totalSaved } = useMemo(() => {
+    let m = 0;
+    let tot = 0;
+    for (const r of data.savings.records) {
+      tot += r.amount;
+      if (r.date.startsWith(currentYM)) m += r.amount;
+    }
+    return { monthSaved: Number(m.toFixed(2)), totalSaved: Number(tot.toFixed(2)) };
+  }, [data.savings.records, currentYM]);
+
+  const savingsGoal = data.savings.monthlyGoal;
+  const savingsPct = savingsGoal > 0 ? Math.min(100, (monthSaved / savingsGoal) * 100) : 0;
 
   return (
     <div className="pb-28 px-4 pt-3 space-y-4">
@@ -295,6 +314,54 @@ export const WeeklyTab: React.FC<Props> = ({
                 </div>
               ))}
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* Monthly Savings Vault Compact Card */}
+      <div
+        onClick={onOpenSavingsVault}
+        className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs space-y-2.5 cursor-pointer active:scale-[0.99] transition-transform"
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <PiggyBank className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold">本月存钱小金库</span>
+                {data.savings.reminder.enabled && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium">
+                    <Bell className="w-2.5 h-2.5" />
+                    已设提醒
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                累计总存款 <strong className="text-[var(--text-primary)]">{formatMoney(totalSaved)}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="text-right">
+            <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+              {formatMoney(monthSaved, 'CNY', false)}
+              <span className="text-[11px] font-normal text-[var(--text-secondary)]">
+                {' '}
+                / {formatMoney(savingsGoal, 'CNY', false)}
+              </span>
+            </div>
+            <span className="text-[11px] text-[var(--accent)] font-semibold">打卡 / 设提醒 ›</span>
+          </div>
+        </div>
+
+        {savingsGoal > 0 && (
+          <div className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+              style={{ width: `${savingsPct}%` }}
+            />
           </div>
         )}
       </div>

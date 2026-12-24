@@ -1,17 +1,38 @@
 package com.zhouyueji.expense;
 
+import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.SslErrorHandler;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.content.pm.PackageInfoCompat;
 import androidx.core.graphics.Insets;
@@ -33,6 +54,7 @@ import org.json.JSONObject;
 public class MainActivity extends BridgeActivity {
     private volatile boolean isDownloading = false;
     private File pendingInstallFile = null;
+    private static final int REQ_NOTIF_PERM = 9901;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -51,6 +73,8 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().addJavascriptInterface(new NativeUpdaterBridge(), "ZhouYueJiNative");
         }
+
+        SavingsReminderReceiver.ensureChannel(this);
 
         // Intercept system back button / edge-swipe back gesture and delegate to React layer stack
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -81,6 +105,161 @@ public class MainActivity extends BridgeActivity {
             pendingInstallFile = null;
             launchPackageInstaller(target);
         }
+    }
+
+    private void ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    new String[] { Manifest.permission.POST_NOTIFICATIONS },
+                    REQ_NOTIF_PERM
+                );
+            }
+        }
+    }
+
+    private int dp(int val) {
+        return (int) TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            val,
+            getResources().getDisplayMetrics()
+        );
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void showEmbeddedPortalDialog(String targetUrl, String titleText) {
+        Dialog dialog = new Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.WHITE);
+        root.setLayoutParams(new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        // Top Bar
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackgroundColor(Color.parseColor("#5B6EE1"));
+        header.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        TextView titleView = new TextView(this);
+        titleView.setText(titleText != null && !titleText.isEmpty() ? titleText : "川大校园网自助查账");
+        titleView.setTextColor(Color.WHITE);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        titleView.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        header.addView(titleView, titleLp);
+
+        TextView browserBtn = new TextView(this);
+        browserBtn.setText("外部浏览器");
+        browserBtn.setTextColor(Color.WHITE);
+        browserBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        browserBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+        browserBtn.setOnClickListener(v -> {
+            try {
+                Intent ext = new Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl));
+                startActivity(ext);
+            } catch (Exception ignored) {}
+        });
+        header.addView(browserBtn);
+
+        TextView closeBtn = new TextView(this);
+        closeBtn.setText("关闭返回填账 ✕");
+        closeBtn.setTextColor(Color.WHITE);
+        closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        closeBtn.setTypeface(null, Typeface.BOLD);
+        closeBtn.setPadding(dp(10), dp(5), dp(4), dp(5));
+        closeBtn.setOnClickListener(v -> dialog.dismiss());
+        header.addView(closeBtn);
+
+        root.addView(header, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        ProgressBar progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        root.addView(progressBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(3)
+        ));
+
+        WebView portalWv = new WebView(this);
+        WebSettings ws = portalWv.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setSupportZoom(true);
+        ws.setBuiltInZoomControls(true);
+        ws.setDisplayZoomControls(false);
+        ws.setUseWideViewPort(true);
+        ws.setLoadWithOverviewMode(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            CookieManager.getInstance().setAcceptThirdPartyCookies(portalWv, true);
+        }
+        CookieManager.getInstance().setAcceptCookie(true);
+
+        portalWv.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                progressBar.setProgress(newProgress);
+                progressBar.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
+            }
+        });
+
+        portalWv.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                // Only proceed for campus scu.edu.cn self-signed / intranet certificates if encountered
+                if (error != null && error.getUrl() != null && error.getUrl().contains("scu.edu.cn")) {
+                    handler.proceed();
+                } else {
+                    super.onReceivedSslError(view, handler, error);
+                }
+            }
+        });
+
+        root.addView(portalWv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ));
+
+        dialog.setContentView(root);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            );
+        }
+
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                if (portalWv.canGoBack()) {
+                    portalWv.goBack();
+                } else {
+                    dialog.dismiss();
+                }
+                return true;
+            }
+            return false;
+        });
+
+        dialog.setOnDismissListener(d -> {
+            try {
+                CookieManager.getInstance().flush();
+                portalWv.destroy();
+            } catch (Exception ignored) {}
+        });
+
+        dialog.show();
+        portalWv.loadUrl(targetUrl);
     }
 
     private boolean canInstallUnknownApps() {
@@ -158,7 +337,7 @@ public class MainActivity extends BridgeActivity {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(9000);
             conn.setReadTimeout(20000);
-            conn.setRequestProperty("User-Agent", "ZhouYueJi-Android-OTA/1.3");
+            conn.setRequestProperty("User-Agent", "ZhouYueJi-Android-OTA/1.4");
             conn.setRequestProperty("Accept", "application/octet-stream,*/*");
             conn.connect();
 
@@ -190,9 +369,9 @@ public class MainActivity extends BridgeActivity {
         public String getVersionName() {
             try {
                 PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pInfo.versionName != null ? pInfo.versionName : "1.3.0";
+                return pInfo.versionName != null ? pInfo.versionName : "1.4.0";
             } catch (Exception e) {
-                return "1.3.0";
+                return "1.4.0";
             }
         }
 
@@ -202,16 +381,60 @@ public class MainActivity extends BridgeActivity {
                 PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
                 return (int) PackageInfoCompat.getLongVersionCode(pInfo);
             } catch (Exception e) {
-                return 4;
+                return 5;
             }
         }
 
         /**
-         * Zero-Popup In-App Hot Update:
-         * Downloads ~90KB web-bundle.zip into app-private storage, validates index.html,
-         * persists Capacitor's CapWebViewSettings.serverBasePath, and reloads WebView immediately!
-         * Never touches Android System Package Installer!
+         * Schedule or cancel Android native savings reminder notification
          */
+        @JavascriptInterface
+        public long configureSavingsReminder(String configJson) {
+            try {
+                JSONObject cfg = new JSONObject(configJson);
+                boolean enabled = cfg.optBoolean("enabled", false);
+                if (enabled) {
+                    runOnUiThread(MainActivity.this::ensureNotificationPermission);
+                }
+                SharedPreferences prefs = getSharedPreferences(
+                    SavingsReminderReceiver.PREFS_NAME,
+                    Activity.MODE_PRIVATE
+                );
+                prefs.edit()
+                    .putBoolean("enabled", enabled)
+                    .putString("mode", cfg.optString("mode", "monthly"))
+                    .putInt("dayOfMonth", cfg.optInt("dayOfMonth", 1))
+                    .putInt("dayOfWeek", cfg.optInt("dayOfWeek", 7))
+                    .putInt("hour", cfg.optInt("hour", 10))
+                    .putInt("minute", cfg.optInt("minute", 0))
+                    .putString("title", cfg.optString("title", "周月记 · 存钱提醒"))
+                    .putString("body", cfg.optString("body", "今天是约定的存钱日，记得先把存款目标转入小金库哦！"))
+                    .commit();
+                return SavingsReminderReceiver.scheduleNextAlarm(MainActivity.this);
+            } catch (Exception e) {
+                return 0L;
+            }
+        }
+
+        /**
+         * Immediately post a test notification so the user can verify notifications on their phone
+         */
+        @JavascriptInterface
+        public void sendTestNotification(String title, String body) {
+            runOnUiThread(() -> {
+                ensureNotificationPermission();
+                SavingsReminderReceiver.showNotification(MainActivity.this, title, body);
+            });
+        }
+
+        /**
+         * Open embedded full-screen WebView dialog (e.g. for SCU campus network self-service check)
+         */
+        @JavascriptInterface
+        public void openEmbeddedPortal(String url, String title) {
+            runOnUiThread(() -> showEmbeddedPortalDialog(url, title));
+        }
+
         @JavascriptInterface
         public void downloadAndApplyHotBundle(String urlsJson, String targetVersion) {
             if (isDownloading) return;
@@ -304,7 +527,6 @@ public class MainActivity extends BridgeActivity {
                                 throw new Exception("热更目录切换失败");
                             }
 
-                            // Clean up older hot_updates folders to keep storage tidy
                             File[] existing = hotRoot.listFiles();
                             if (existing != null) {
                                 for (File f : existing) {

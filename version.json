@@ -1,9 +1,9 @@
 {
-    "version":  "1.3.0",
-    "versionCode":  4,
-    "minNativeCode":  4,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.3.0/web-bundle-v1.3.0.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.3.0/zhouyueji-v1.3.0.apk",
-    "notes":  "1. 正式启用「APP 内 1 秒免安装热更新」引擎：安装完本版底包后，后续所有界面与功能升级均在应用内部直接完成，彻底告别手机系统安装弹窗与密码验证\n2. 支持所有子弹窗、嵌套界面逐层独立侧滑返回",
+    "version":  "1.4.0",
+    "versionCode":  5,
+    "minNativeCode":  5,
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.4.0/web-bundle-v1.4.0.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.4.0/zhouyueji-v1.4.0.apk",
+    "notes":  "1. 新增「存钱小金库」：支持设置每月固定存款目标、存钱打卡进度、历史累计存款，以及「先存后花」自动倒推每周推荐日常预算\n2. 新增安卓系统级「定时存款通知提醒」：支持按每月固定日或每周固定日定时弹窗提醒存钱，支持一键测试通知\n3. 新增「按量浮动账单」与川大校园网专属模板：支持 APP 内置窗口直达川大校园网自助查账、超额时长单价自动换算器与一键 0 元免扣确认",
     "publishedAt":  "2026-12-24"
 }

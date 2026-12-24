@@ -5,8 +5,8 @@ import {
   Home, HeartPulse, Gift, BookOpen, Dumbbell,
   Repeat, Sparkles, Bot, Cpu, Tv,
   Music, Cloud, Film, HardDrive, Code2,
-  Wifi, Wallet, Coins, Briefcase, RotateCcw,
-  PlusCircle, MoreHorizontal, Plane, Cat, Scissors,
+  Wifi, Zap, PiggyBank, Wallet, Coins,
+  Briefcase, RotateCcw, PlusCircle, MoreHorizontal, Plane, Cat, Scissors,
   LucideProps
 } from 'lucide-react';
 
@@ -16,8 +16,8 @@ const ICON_MAP: Record<string, React.FC<LucideProps>> = {
   Home, HeartPulse, Gift, BookOpen, Dumbbell,
   Repeat, Sparkles, Bot, Cpu, Tv,
   Music, Cloud, Film, HardDrive, Code2,
-  Wifi, Wallet, Coins, Briefcase, RotateCcw,
-  PlusCircle, MoreHorizontal, Plane, Cat, Scissors,
+  Wifi, Zap, PiggyBank, Wallet, Coins,
+  Briefcase, RotateCcw, PlusCircle, MoreHorizontal, Plane, Cat, Scissors,
 };
 
 interface Props extends LucideProps {

@@ -1,0 +1,600 @@
+import React, { useMemo, useState } from 'react';
+import {
+  X,
+  PiggyBank,
+  Bell,
+  Calculator,
+  Plus,
+  Trash2,
+  CheckCircle2,
+  Send,
+  Sparkles,
+} from 'lucide-react';
+import { AppData, BudgetConfig, SavingsConfig, SavingsReminderConfig } from '../types';
+import {
+  formatDateYMD,
+  formatMoney,
+  formatMonthYM,
+  getMonthlyEquivalentCNY,
+  syncSavingsReminderToNative,
+  triggerNativeTestNotification,
+} from '../utils/dateAndMoney';
+import { useBackClose } from '../utils/backStack';
+
+interface Props {
+  isOpen: boolean;
+  onClose: () => void;
+  data: AppData;
+  weeklyUnspentBuffer: number; // Positive if weekly budget has remaining unspent amount
+  onUpdateSavings: (next: SavingsConfig) => void;
+  onApplyRecommendedBudgets: (nextSavings: SavingsConfig, nextBudgets: BudgetConfig) => void;
+  onShowToast: (msg: string) => void;
+}
+
+const WEEKDAY_LABELS = [
+  { val: 1, label: '周一' },
+  { val: 2, label: '周二' },
+  { val: 3, label: '周三' },
+  { val: 4, label: '周四' },
+  { val: 5, label: '周五' },
+  { val: 6, label: '周六' },
+  { val: 7, label: '周日' },
+];
+
+export const SavingsVaultModal: React.FC<Props> = ({
+  isOpen,
+  onClose,
+  data,
+  weeklyUnspentBuffer,
+  onUpdateSavings,
+  onApplyRecommendedBudgets,
+  onShowToast,
+}) => {
+  useBackClose(isOpen, onClose);
+
+  const [subTab, setSubTab] = useState<'deposit' | 'planner' | 'reminder'>('deposit');
+
+  // Deposit tab state
+  const [depositStr, setDepositStr] = useState('');
+  const [depositNote, setDepositNote] = useState('');
+
+  // Planner tab state
+  const [goalStr, setGoalStr] = useState(String(data.savings.monthlyGoal || 500));
+  const [incomeStr, setIncomeStr] = useState(String(data.savings.expectedMonthlyIncome || 2000));
+
+  // Reminder tab state
+  const [remEnabled, setRemEnabled] = useState(data.savings.reminder.enabled);
+  const [remMode, setRemMode] = useState<'monthly' | 'weekly'>(data.savings.reminder.mode);
+  const [remDayOfMonth, setRemDayOfMonth] = useState(data.savings.reminder.dayOfMonth);
+  const [remDayOfWeek, setRemDayOfWeek] = useState(data.savings.reminder.dayOfWeek);
+  const [remTime, setRemTime] = useState(
+    `${String(data.savings.reminder.hour).padStart(2, '0')}:${String(
+      data.savings.reminder.minute
+    ).padStart(2, '0')}`
+  );
+
+  const currentYM = formatMonthYM(new Date());
+
+  const { monthSaved, totalSaved } = useMemo(() => {
+    let m = 0;
+    let total = 0;
+    for (const r of data.savings.records) {
+      total += r.amount;
+      if (r.date.startsWith(currentYM)) m += r.amount;
+    }
+    return {
+      monthSaved: Number(m.toFixed(2)),
+      totalSaved: Number(total.toFixed(2)),
+    };
+  }, [data.savings.records, currentYM]);
+
+  const fixedMonthlySubs = useMemo(() => {
+    const sum = data.subscriptions
+      .filter((s) => s.status === 'active')
+      .reduce((acc, s) => acc + getMonthlyEquivalentCNY(s, data.exchangeRates.ratesToCNY), 0);
+    return Number(sum.toFixed(2));
+  }, [data.subscriptions, data.exchangeRates.ratesToCNY]);
+
+  // Reverse budget calculation: Income - Monthly Savings Goal - Fixed Monthly Subscriptions
+  const planCalc = useMemo(() => {
+    const inc = Math.max(0, parseFloat(incomeStr) || 0);
+    const goal = Math.max(0, parseFloat(goalStr) || 0);
+    const availableForMonthAllExpenses = Math.max(0, inc - goal);
+    const availableForDaily = Math.max(0, inc - goal - fixedMonthlySubs);
+    // 1 month ≈ 4.33 weeks; round down to nearest 5 CNY for a clean safe weekly target
+    const rawWeekly = availableForDaily / 4.33;
+    const recWeekly = rawWeekly >= 20 ? Math.floor(rawWeekly / 5) * 5 : Math.round(rawWeekly);
+    return {
+      inc,
+      goal,
+      availableForMonthAllExpenses: Math.round(availableForMonthAllExpenses),
+      availableForDaily: Number(availableForDaily.toFixed(2)),
+      recWeekly,
+    };
+  }, [incomeStr, goalStr, fixedMonthlySubs]);
+
+  if (!isOpen) return null;
+
+  const goal = data.savings.monthlyGoal;
+  const remainingGoal = Math.max(0, Number((goal - monthSaved).toFixed(2)));
+  const goalPct = goal > 0 ? Math.min(100, (monthSaved / goal) * 100) : 0;
+
+  const handleAddDeposit = () => {
+    const amt = parseFloat(depositStr);
+    if (isNaN(amt) || amt <= 0) return;
+    const nextRecord = {
+      id: `sav_${Date.now().toString(36)}`,
+      amount: Number(amt.toFixed(2)),
+      date: formatDateYMD(new Date()),
+      note: depositNote.trim() || '存入小金库',
+      createdAt: Date.now(),
+    };
+    onUpdateSavings({
+      ...data.savings,
+      records: [nextRecord, ...data.savings.records],
+    });
+    setDepositStr('');
+    setDepositNote('');
+    onShowToast(`已打卡存入 ${formatMoney(nextRecord.amount)}！离目标更近一步`);
+  };
+
+  const handleDeleteRecord = (id: string) => {
+    onUpdateSavings({
+      ...data.savings,
+      records: data.savings.records.filter((r) => r.id !== id),
+    });
+    onShowToast('已移除该笔存款记录');
+  };
+
+  const handleSaveGoalOnly = () => {
+    const nextSav: SavingsConfig = {
+      ...data.savings,
+      monthlyGoal: planCalc.goal,
+      expectedMonthlyIncome: planCalc.inc,
+    };
+    onUpdateSavings(nextSav);
+    syncSavingsReminderToNative(nextSav.reminder, nextSav.monthlyGoal);
+    onShowToast(`已将每月存款目标设为 ${formatMoney(planCalc.goal, 'CNY', false)}`);
+  };
+
+  const handleApplyToBudgets = () => {
+    const nextSav: SavingsConfig = {
+      ...data.savings,
+      monthlyGoal: planCalc.goal,
+      expectedMonthlyIncome: planCalc.inc,
+    };
+    const nextBudgets: BudgetConfig = {
+      ...data.budgets,
+      weeklyTotal: planCalc.recWeekly,
+      monthlyTotal: planCalc.availableForMonthAllExpenses,
+    };
+    onApplyRecommendedBudgets(nextSav, nextBudgets);
+    syncSavingsReminderToNative(nextSav.reminder, nextSav.monthlyGoal);
+    onShowToast(
+      `已应用！周预算设为 ¥${planCalc.recWeekly}，月总预算设为 ¥${planCalc.availableForMonthAllExpenses}`
+    );
+  };
+
+  const handleSaveReminder = () => {
+    const [hStr, mStr] = remTime.split(':');
+    const nextReminder: SavingsReminderConfig = {
+      enabled: remEnabled,
+      mode: remMode,
+      dayOfMonth: Math.min(31, Math.max(1, Number(remDayOfMonth) || 1)),
+      dayOfWeek: Math.min(7, Math.max(1, Number(remDayOfWeek) || 7)),
+      hour: Math.min(23, Math.max(0, Number(hStr) || 10)),
+      minute: Math.min(59, Math.max(0, Number(mStr) || 0)),
+    };
+    const nextSav: SavingsConfig = {
+      ...data.savings,
+      reminder: nextReminder,
+    };
+    onUpdateSavings(nextSav);
+    syncSavingsReminderToNative(nextReminder, nextSav.monthlyGoal);
+    onShowToast(
+      remEnabled
+        ? '定时存钱系统通知已开启，后台也能准时提醒'
+        : '已关闭存钱定时提醒'
+    );
+  };
+
+  const handleTestNotification = () => {
+    const sentNative = triggerNativeTestNotification(data.savings.monthlyGoal);
+    if (sentNative) {
+      onShowToast('已发送系统通知，请查看手机顶部通知栏');
+    } else {
+      onShowToast(`模拟提醒：记得转存本月目标 ¥${data.savings.monthlyGoal} 到小金库哦！`);
+    }
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[90vh] flex flex-col"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-9 h-9 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <PiggyBank className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold">存钱小金库</h3>
+              <p className="text-[11px] text-[var(--text-secondary)]">先存后花 · 稳扎稳打攒下每一笔钱</p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Summary Banner */}
+        <div className="rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white p-4 space-y-2.5 shadow-sm">
+          <div className="flex items-end justify-between">
+            <div>
+              <div className="text-[11px] text-white/80">本月已存款 / 月目标</div>
+              <div className="text-2xl font-extrabold mt-0.5">
+                {formatMoney(monthSaved)}
+                <span className="text-xs font-normal text-white/80 ml-1">
+                  / {formatMoney(goal, 'CNY', false)}
+                </span>
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-[11px] text-white/80">历史累计总存款</div>
+              <div className="text-base font-bold">{formatMoney(totalSaved)}</div>
+            </div>
+          </div>
+          {goal > 0 && (
+            <div className="space-y-1">
+              <div className="h-2 w-full rounded-full bg-black/15 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-white transition-all duration-300"
+                  style={{ width: `${goalPct}%` }}
+                />
+              </div>
+              <div className="flex justify-between text-[10px] text-white/85">
+                <span>达成率 {Math.round((monthSaved / goal) * 100)}%</span>
+                <span>
+                  {monthSaved >= goal ? '🎉 本月存款目标已达成！' : `还差 ${formatMoney(remainingGoal)} 达标`}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Sub-navigation Tabs */}
+        <div className="grid grid-cols-3 rounded-2xl bg-[var(--bg-subtle)] p-1 text-xs">
+          <button
+            onClick={() => setSubTab('deposit')}
+            className={`py-2 rounded-xl font-semibold flex items-center justify-center gap-1 transition-all ${
+              subTab === 'deposit'
+                ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-2xs'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <PiggyBank className="w-3.5 h-3.5" />
+            <span>打卡存钱</span>
+          </button>
+          <button
+            onClick={() => setSubTab('planner')}
+            className={`py-2 rounded-xl font-semibold flex items-center justify-center gap-1 transition-all ${
+              subTab === 'planner'
+                ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-2xs'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            <span>倒推周预算</span>
+          </button>
+          <button
+            onClick={() => setSubTab('reminder')}
+            className={`py-2 rounded-xl font-semibold flex items-center justify-center gap-1 transition-all ${
+              subTab === 'reminder'
+                ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-2xs'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Bell className="w-3.5 h-3.5" />
+            <span>定时提醒</span>
+          </button>
+        </div>
+
+        {/* Tab 1: Deposit Check-in & History */}
+        {subTab === 'deposit' && (
+          <div className="flex-1 overflow-y-auto space-y-3 pr-0.5">
+            <div className="p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="0.01"
+                  value={depositStr}
+                  onChange={(e) => setDepositStr(e.target.value)}
+                  placeholder="输入本次存入金额 (¥)"
+                  className="flex-1 px-3 py-2.5 rounded-xl bg-[var(--bg-card)] text-sm font-bold outline-none"
+                />
+                <button
+                  onClick={handleAddDeposit}
+                  disabled={!parseFloat(depositStr)}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1 shrink-0 shadow-xs"
+                >
+                  <Plus className="w-4 h-4" />
+                  存入
+                </button>
+              </div>
+
+              {/* Quick Fill Chips */}
+              <div className="flex flex-wrap gap-1.5">
+                {remainingGoal > 0 && (
+                  <button
+                    onClick={() => {
+                      setDepositStr(String(remainingGoal));
+                      setDepositNote('本月固定存款达标');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold"
+                  >
+                    补齐本月目标 ¥{remainingGoal}
+                  </button>
+                )}
+                {weeklyUnspentBuffer > 0 && (
+                  <button
+                    onClick={() => {
+                      setDepositStr(String(weeklyUnspentBuffer));
+                      setDepositNote('周预算省下结余转存');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[var(--accent)]/12 text-[var(--accent)] text-[11px] font-semibold"
+                  >
+                    转存本周余钱 ¥{weeklyUnspentBuffer}
+                  </button>
+                )}
+              </div>
+
+              <input
+                type="text"
+                value={depositNote}
+                onChange={(e) => setDepositNote(e.target.value)}
+                placeholder="备注（如：转入银行卡定期 / 余额宝冻结）"
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-card)] text-xs outline-none"
+              />
+            </div>
+
+            <div className="text-xs font-bold text-[var(--text-secondary)]">存钱打卡记录</div>
+            {data.savings.records.length === 0 ? (
+              <div className="text-center py-6 text-xs text-[var(--text-secondary)]">
+                还没有存钱打卡记录，发生活费时先存第一笔吧！
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {data.savings.records.map((rec) => (
+                  <div
+                    key={rec.id}
+                    className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)]/50"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">{rec.note}</div>
+                        <div className="text-[10px] text-[var(--text-secondary)]">{rec.date}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                        +{formatMoney(rec.amount)}
+                      </span>
+                      <button
+                        onClick={() => handleDeleteRecord(rec.id)}
+                        className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-rose-500"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tab 2: Pay-Yourself-First Reverse Weekly Budget Planner */}
+        {subTab === 'planner' && (
+          <div className="flex-1 overflow-y-auto space-y-3.5 pr-0.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                  每月生活费 / 总收入 (¥)
+                </label>
+                <input
+                  type="number"
+                  value={incomeStr}
+                  onChange={(e) => setIncomeStr(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                  每月固定存款目标 (¥)
+                </label>
+                <input
+                  type="number"
+                  value={goalStr}
+                  onChange={(e) => setGoalStr(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold text-emerald-600 dark:text-emerald-400 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[var(--bg-subtle)]/75 p-4 space-y-2.5 text-xs">
+              <div className="flex items-center gap-1.5 font-bold text-[var(--accent)]">
+                <Sparkles className="w-4 h-4" />
+                <span>「先存后花」智能预算推算</span>
+              </div>
+              <div className="space-y-1.5 text-[var(--text-secondary)]">
+                <div className="flex justify-between">
+                  <span>预计月生活费/收入</span>
+                  <span className="font-semibold text-[var(--text-primary)]">¥{planCalc.inc}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>减去：每月固定存款目标</span>
+                  <span className="font-semibold text-emerald-600">-¥{planCalc.goal}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>减去：生效中每月固定订阅（月均）</span>
+                  <span className="font-semibold text-[var(--accent)]">-¥{fixedMonthlySubs}</span>
+                </div>
+                <div className="pt-2 border-t border-[var(--border-soft)] flex justify-between text-[var(--text-primary)]">
+                  <span className="font-semibold">本月剩余可花日常总额</span>
+                  <span className="font-bold">¥{planCalc.availableForDaily}</span>
+                </div>
+              </div>
+
+              <div className="mt-2 p-3 rounded-xl bg-[var(--bg-card)] flex items-center justify-between">
+                <span className="font-bold text-xs">推荐每周日常预算上限</span>
+                <span className="text-lg font-extrabold text-[var(--accent)]">
+                  ¥{planCalc.recWeekly}
+                  <span className="text-[11px] font-normal text-[var(--text-secondary)]"> / 周</span>
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                onClick={handleApplyToBudgets}
+                className="w-full py-3 rounded-2xl bg-[var(--accent)] text-white text-xs font-bold shadow-sm"
+              >
+                保存目标，并一键设为我的周预算 (¥{planCalc.recWeekly}/周)
+              </button>
+              <button
+                onClick={handleSaveGoalOnly}
+                className="w-full py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-[var(--text-primary)] text-xs font-semibold"
+              >
+                仅保存每月存款目标（不改现有周预算）
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 3: Scheduled System Notification Reminder */}
+        {subTab === 'reminder' && (
+          <div className="flex-1 overflow-y-auto space-y-3.5 pr-0.5">
+            <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70">
+              <div>
+                <div className="text-xs font-bold">开启手机系统定时通知</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  到设定时间在手机通知栏弹窗提醒存钱
+                </div>
+              </div>
+              <button
+                onClick={() => setRemEnabled((v) => !v)}
+                className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center ${
+                  remEnabled ? 'bg-emerald-500 justify-end' : 'bg-slate-300 dark:bg-slate-600 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1.5">
+                  提醒周期方式
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => setRemMode('monthly')}
+                    className={`py-2 rounded-xl text-xs font-semibold border ${
+                      remMode === 'monthly'
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                        : 'border-[var(--border-soft)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    每月固定日（存月目标）
+                  </button>
+                  <button
+                    onClick={() => setRemMode('weekly')}
+                    className={`py-2 rounded-xl text-xs font-semibold border ${
+                      remMode === 'weekly'
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                        : 'border-[var(--border-soft)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    每周固定日（存周结余）
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {remMode === 'monthly' ? (
+                  <div>
+                    <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                      每月几号提醒 (1-31)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={remDayOfMonth}
+                      onChange={(e) => setRemDayOfMonth(Number(e.target.value))}
+                      className="w-full px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                      每周星期几提醒
+                    </label>
+                    <select
+                      value={remDayOfWeek}
+                      onChange={(e) => setRemDayOfWeek(Number(e.target.value))}
+                      className="w-full px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
+                    >
+                      {WEEKDAY_LABELS.map((w) => (
+                        <option key={w.val} value={w.val}>
+                          每{w.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                    提醒时间
+                  </label>
+                  <input
+                    type="time"
+                    value={remTime}
+                    onChange={(e) => e.target.value && setRemTime(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                onClick={handleSaveReminder}
+                className="w-full py-3 rounded-2xl bg-[var(--accent)] text-white text-xs font-bold shadow-sm"
+              >
+                保存提醒时间
+              </button>
+              <button
+                onClick={handleTestNotification}
+                className="w-full py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-[var(--text-primary)] text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                <Send className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>立即发送一条测试通知</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

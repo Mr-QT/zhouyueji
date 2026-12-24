@@ -6,7 +6,7 @@
     [string]$Notes = "功能优化与体验升级",
 
     [Parameter(Mandatory=$false)]
-    [int]$MinNativeCode = 4,
+    [int]$MinNativeCode = 5,
 
     [Parameter(Mandatory=$false)]
     [switch]$HotOnly
@@ -112,7 +112,8 @@ git commit -m "chore(release): v$Version"
 git push origin main
 
 Write-Output "==> 5. Publishing GitHub Release v$Version..."
-& gh release create "v$Version" @releaseAssets --repo Mr-QT/zhouyueji --title "周月记 v$Version" --notes $Notes
+$fullReleaseNotes = "$Notes`n`n[minNativeCode:$MinNativeCode]"
+& gh release create "v$Version" @releaseAssets --repo Mr-QT/zhouyueji --title "周月记 v$Version" --notes $fullReleaseNotes
 
 Remove-Item -Force $bundleZip -ErrorAction SilentlyContinue
 Write-Output "==> RELEASE v$Version PUBLISHED! Hot-Update (${zipSizeKB} KB) is live!"

@@ -18,9 +18,8 @@ export const DEFAULT_RATES_TO_CNY: Record<CurrencyCode, number> = {
   GBP: 9.18,
 };
 
-// Morandi soft palette with high readability
 export const DEFAULT_CATEGORIES: Category[] = [
-  // Expenses (15 finely split presets + subscription)
+  // Expenses
   { id: 'exp_breakfast', name: '早餐', type: 'expense', icon: 'Croissant', color: '#E59F87', isSystem: true },
   { id: 'exp_lunch', name: '午餐', type: 'expense', icon: 'Utensils', color: '#DF826C', isSystem: true },
   { id: 'exp_dinner', name: '晚餐', type: 'expense', icon: 'Soup', color: '#C97B63', isSystem: true },
@@ -39,7 +38,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'exp_subscription', name: '订阅扣费', type: 'expense', icon: 'Repeat', color: '#6E7FE0', isSystem: true },
   { id: 'exp_other', name: '其他花销', type: 'expense', icon: 'MoreHorizontal', color: '#98A0AE', isSystem: true },
 
-  // Income (6 presets)
+  // Income
   { id: 'inc_salary', name: '工资薪水', type: 'income', icon: 'Wallet', color: '#68A387', isSystem: true },
   { id: 'inc_allowance', name: '生活费', type: 'income', icon: 'Coins', color: '#739FB2', isSystem: true },
   { id: 'inc_parttime', name: '兼职副业', type: 'income', icon: 'Briefcase', color: '#8EA571', isSystem: true },
@@ -51,6 +50,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
 export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
   { id: 'pm_wechat', name: '微信支付', color: '#58A878' },
   { id: 'pm_alipay', name: '支付宝', color: '#5B8FD9' },
+  { id: 'pm_campus', name: '川大一卡通', color: '#C96F6F' },
   { id: 'pm_bank', name: '储蓄卡', color: '#7D8DA6' },
   { id: 'pm_visa', name: 'Visa外币卡', color: '#6E7AE2' },
   { id: 'pm_credit', name: '信用卡', color: '#C98474' },
@@ -58,18 +58,43 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
 ];
 
 export const SUBSCRIPTION_TEMPLATES: SubscriptionTemplate[] = [
-  { name: 'Gemini Pro', icon: 'Sparkles', color: '#687CE8', defaultAmount: 19.99, currency: 'USD', cycle: 'monthly', note: 'Google AI 订阅' },
-  { name: 'ChatGPT Plus', icon: 'Bot', color: '#5E9E8B', defaultAmount: 20, currency: 'USD', cycle: 'monthly', note: 'OpenAI 会员' },
-  { name: 'Claude Pro', icon: 'Cpu', color: '#C98769', defaultAmount: 20, currency: 'USD', cycle: 'monthly', note: 'Anthropic AI' },
-  { name: 'B站大会员', icon: 'Tv', color: '#DB869C', defaultAmount: 108, currency: 'CNY', cycle: 'yearly', note: '年度大会员' },
-  { name: '网易云黑胶VIP', icon: 'Music', color: '#CF7474', defaultAmount: 15, currency: 'CNY', cycle: 'monthly', note: '音乐连续包月' },
-  { name: 'iCloud+ 200GB', icon: 'Cloud', color: '#6C98C9', defaultAmount: 21, currency: 'CNY', cycle: 'monthly', note: '苹果云空间' },
-  { name: '手机话费套餐', icon: 'Smartphone', color: '#6AA59A', defaultAmount: 39, currency: 'CNY', cycle: 'monthly', note: '每月固定月租' },
-  { name: '腾讯视频VIP', icon: 'Film', color: '#D69467', defaultAmount: 25, currency: 'CNY', cycle: 'monthly', note: '影视会员' },
-  { name: '百度网盘SVIP', icon: 'HardDrive', color: '#6A89CC', defaultAmount: 198, currency: 'CNY', cycle: 'yearly', note: '网盘年卡' },
-  { name: '京东PLUS会员', icon: 'ShoppingBag', color: '#C97A7A', defaultAmount: 99, currency: 'CNY', cycle: 'yearly', note: '购物会员' },
-  { name: 'GitHub Copilot', icon: 'Code2', color: '#6E7A94', defaultAmount: 10, currency: 'USD', cycle: 'monthly', note: '代码助手' },
-  { name: '校园网 / 宽带', icon: 'Wifi', color: '#78A2B8', defaultAmount: 50, currency: 'CNY', cycle: 'monthly', note: '每月网费' },
+  {
+    name: '川大校园网（按量）',
+    icon: 'Wifi',
+    color: '#5B8FD9',
+    billingMode: 'variable',
+    defaultAmount: 0,
+    currency: 'CNY',
+    cycle: 'monthly',
+    note: '超出免费时长按 0.2元/小时 结算',
+    portalUrl: 'https://serv.scu.edu.cn/',
+    freeQuota: 90,
+    unitPrice: 0.2,
+    unitName: '小时',
+  },
+  {
+    name: '寝室水电费（按量）',
+    icon: 'Zap',
+    color: '#D69467',
+    billingMode: 'variable',
+    defaultAmount: 0,
+    currency: 'CNY',
+    cycle: 'monthly',
+    note: '每月按寝室实际摊销电费/水费结算',
+    freeQuota: 0,
+    unitPrice: 0.55,
+    unitName: '度',
+  },
+  { name: 'Gemini Pro', icon: 'Sparkles', color: '#687CE8', billingMode: 'fixed', defaultAmount: 19.99, currency: 'USD', cycle: 'monthly', note: 'Google AI 订阅' },
+  { name: 'ChatGPT Plus', icon: 'Bot', color: '#5E9E8B', billingMode: 'fixed', defaultAmount: 20, currency: 'USD', cycle: 'monthly', note: 'OpenAI 会员' },
+  { name: 'Claude Pro', icon: 'Cpu', color: '#C98769', billingMode: 'fixed', defaultAmount: 20, currency: 'USD', cycle: 'monthly', note: 'Anthropic AI' },
+  { name: '手机话费套餐', icon: 'Smartphone', color: '#6AA59A', billingMode: 'fixed', defaultAmount: 39, currency: 'CNY', cycle: 'monthly', note: '每月固定月租' },
+  { name: 'B站大会员', icon: 'Tv', color: '#DB869C', billingMode: 'fixed', defaultAmount: 108, currency: 'CNY', cycle: 'yearly', note: '年度大会员' },
+  { name: '网易云黑胶VIP', icon: 'Music', color: '#CF7474', billingMode: 'fixed', defaultAmount: 15, currency: 'CNY', cycle: 'monthly', note: '音乐连续包月' },
+  { name: 'iCloud+ 200GB', icon: 'Cloud', color: '#6C98C9', billingMode: 'fixed', defaultAmount: 21, currency: 'CNY', cycle: 'monthly', note: '苹果云空间' },
+  { name: '腾讯视频VIP', icon: 'Film', color: '#D69467', billingMode: 'fixed', defaultAmount: 25, currency: 'CNY', cycle: 'monthly', note: '影视会员' },
+  { name: '百度网盘SVIP', icon: 'HardDrive', color: '#6A89CC', billingMode: 'fixed', defaultAmount: 198, currency: 'CNY', cycle: 'yearly', note: '网盘年卡' },
+  { name: 'GitHub Copilot', icon: 'Code2', color: '#6E7A94', billingMode: 'fixed', defaultAmount: 10, currency: 'USD', cycle: 'monthly', note: '代码助手' },
 ];
 
 export const MORANDI_PALETTE = [
@@ -84,6 +109,6 @@ export const SELECTABLE_ICONS = [
   'Home', 'HeartPulse', 'Gift', 'BookOpen', 'Dumbbell',
   'Repeat', 'Sparkles', 'Bot', 'Cpu', 'Tv',
   'Music', 'Cloud', 'Film', 'HardDrive', 'Code2',
-  'Wifi', 'Wallet', 'Coins', 'Briefcase', 'RotateCcw',
-  'PlusCircle', 'MoreHorizontal', 'Plane', 'Cat', 'Scissors'
+  'Wifi', 'Zap', 'PiggyBank', 'Wallet', 'Coins',
+  'Briefcase', 'RotateCcw', 'PlusCircle', 'MoreHorizontal', 'Plane', 'Cat', 'Scissors'
 ];
