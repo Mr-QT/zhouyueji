@@ -1,9 +1,9 @@
 {
-    "version":  "1.6.1",
+    "version":  "1.6.2",
     "versionCode":  6,
     "minNativeCode":  6,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.1/web-bundle-v1.6.1.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.1/zhouyueji-v1.6.1.apk",
-    "notes":  "1. 余额管理编辑功能升级为与新增一致的完整表单（名称、余额、币种、一级渠道置顶、配色与图标）；2. 重构为固定顶底栏外壳，一眼看全的内容不滚动，二级弹窗仅内部列表区按需滚动；3. 彻底锁定所有次级弹窗/遮罩层的滚动穿透，操作二级界面不再带动主界面；4. 每周花销默认自然周，新增临时自定义时间区间筛选（切换页面或重进自动恢复默认自然周）。",
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.2/web-bundle-v1.6.2.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.2/zhouyueji-v1.6.2.apk",
+    "notes":  "1. 紧急修复二级弹窗/编辑/新增界面无法点击和滑动的问题（移除主容器 pointer-events-none 与遮罩 touch-none 阻断，保留固定顶底栏与局部滚动隔离）；2. 全面替换系统原生下拉框，升级为统一圆角底部选择器（覆盖搜索筛选分类/收支/渠道、币种选择、存钱提醒周几选择），带图标配色与选中态。",
     "publishedAt":  "2026-12-25"
 }

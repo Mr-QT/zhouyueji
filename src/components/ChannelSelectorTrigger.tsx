@@ -63,7 +63,7 @@ export const ChannelSelectorTrigger: React.FC<Props> = ({
       {open && (
         <div
           onClick={() => setOpen(false)}
-          className="fixed inset-0 z-[65] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
+          className="fixed inset-0 z-[65] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}

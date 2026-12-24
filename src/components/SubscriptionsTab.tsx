@@ -49,6 +49,7 @@ import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
 import { ConfirmState } from './ConfirmDialog';
+import { CustomSelect } from './CustomSelect';
 
 interface ScrapedCampusData {
   balance?: number | null;
@@ -856,7 +857,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       {isDeepSeekModalOpen && (
         <div
           onClick={() => setIsDeepSeekModalOpen(false)}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px] touch-none"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -900,7 +901,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       {settlingSub && (
         <div
           onClick={() => setSettlingSub(null)}
-          className="fixed inset-0 z-[57] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
+          className="fixed inset-0 z-[57] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1025,7 +1026,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       {isModalOpen && (
         <div
           onClick={() => setIsModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1125,17 +1126,16 @@ export const SubscriptionsTab: React.FC<Props> = ({
                     <label className="text-[11px] text-[var(--text-secondary)] block mb-1">
                       计价币种
                     </label>
-                    <select
+                    <CustomSelect
+                      title="选择计价币种"
                       value={currency}
-                      onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                      className="w-full min-w-0 px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-semibold outline-none"
-                    >
-                      {(Object.keys(CURRENCY_META) as CurrencyCode[]).map((code) => (
-                        <option key={code} value={code}>
-                          {CURRENCY_META[code].flag} {code}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => setCurrency(v as CurrencyCode)}
+                      options={(Object.keys(CURRENCY_META) as CurrencyCode[]).map((code) => ({
+                        value: code,
+                        label: `${CURRENCY_META[code].flag} ${code}`,
+                        subLabel: `${CURRENCY_META[code].label} (${CURRENCY_META[code].symbol})`,
+                      }))}
+                    />
                   </div>
                 </div>
 
@@ -1333,7 +1333,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       {isRateModalOpen && (
         <div
           onClick={() => setIsRateModalOpen(false)}
-          className="fixed inset-0 z-[56] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px] touch-none"
+          className="fixed inset-0 z-[56] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}

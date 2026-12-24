@@ -135,7 +135,7 @@ export const TransactionModal: React.FC<Props> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[55] flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fadeIn touch-none"
+      className="fixed inset-0 z-[55] flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fadeIn"
     >
       <div
         onClick={(e) => e.stopPropagation()}

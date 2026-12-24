@@ -25,6 +25,7 @@ import {
 } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { ConfirmState } from './ConfirmDialog';
+import { CustomSelect } from './CustomSelect';
 
 interface Props {
   isOpen: boolean;
@@ -267,7 +268,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
+      className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -732,17 +733,15 @@ export const SavingsVaultModal: React.FC<Props> = ({
                     <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
                       每周星期几提醒
                     </label>
-                    <select
-                      value={remDayOfWeek}
-                      onChange={(e) => setRemDayOfWeek(Number(e.target.value))}
-                      className="w-full min-w-0 px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
-                    >
-                      {WEEKDAY_LABELS.map((w) => (
-                        <option key={w.val} value={w.val}>
-                          每{w.label}
-                        </option>
-                      ))}
-                    </select>
+                    <CustomSelect
+                      title="选择每周提醒日"
+                      value={String(remDayOfWeek)}
+                      onChange={(v) => setRemDayOfWeek(Number(v))}
+                      options={WEEKDAY_LABELS.map((w) => ({
+                        value: String(w.val),
+                        label: `每${w.label}`,
+                      }))}
+                    />
                   </div>
                 )}
 

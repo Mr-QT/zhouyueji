@@ -129,7 +129,7 @@ export const BudgetModal: React.FC<Props> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
     >
       <div
         onClick={(e) => e.stopPropagation()}

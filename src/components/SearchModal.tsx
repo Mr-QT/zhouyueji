@@ -4,6 +4,7 @@ import { AppData, Transaction } from '../types';
 import { formatMoney, getUnifiedChannels } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
+import { CustomSelect } from './CustomSelect';
 
 interface Props {
   isOpen: boolean;
@@ -69,7 +70,7 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-page)] overflow-hidden touch-none">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-page)] overflow-hidden">
       {/* Top Search Bar */}
       <div className="shrink-0 px-4 pt-4 pb-3 bg-[var(--bg-card)] border-b border-[var(--border-soft)] space-y-3">
         <div className="flex items-center gap-2.5">
@@ -97,45 +98,53 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
           </button>
         </div>
 
-        {/* Multi-dimensional Filters */}
+        {/* Multi-dimensional Filters (Custom Styled Bottom Sheets!) */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar text-xs">
           <Filter className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-          <select
+          <CustomSelect
+            compact
+            title="选择收支类型"
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as 'all' | 'expense' | 'income')}
-            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none shrink-0"
-          >
-            <option value="all">全部收支</option>
-            <option value="expense">仅看花销</option>
-            <option value="income">仅看收入</option>
-          </select>
+            onChange={(v) => setTypeFilter(v as 'all' | 'expense' | 'income')}
+            options={[
+              { value: 'all', label: '全部收支' },
+              { value: 'expense', label: '仅看花销', color: '#DF826C' },
+              { value: 'income', label: '仅看收入', color: '#10B981' },
+            ]}
+          />
 
-          <select
+          <CustomSelect
+            compact
+            title="筛选收支分类"
             value={catFilter}
-            onChange={(e) => setCatFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none shrink-0"
-          >
-            <option value="all">全部分类</option>
-            {data.categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.type === 'income' ? '[收] ' : ''}
-                {c.name}
-              </option>
-            ))}
-          </select>
+            onChange={setCatFilter}
+            options={[
+              { value: 'all', label: '全部分类' },
+              ...data.categories.map((c) => ({
+                value: c.id,
+                label: c.name,
+                badge: c.type === 'income' ? '收入' : undefined,
+                icon: c.icon,
+                color: c.color,
+              })),
+            ]}
+          />
 
-          <select
+          <CustomSelect
+            compact
+            title="筛选支付/扣款渠道"
             value={pmFilter}
-            onChange={(e) => setPmFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none shrink-0"
-          >
-            <option value="all">全部渠道</option>
-            {allChannels.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            onChange={setPmFilter}
+            options={[
+              { value: 'all', label: '全部渠道' },
+              ...allChannels.map((p) => ({
+                value: p.id,
+                label: p.name,
+                icon: p.icon,
+                color: p.color,
+              })),
+            ]}
+          />
         </div>
 
         <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] pt-1">

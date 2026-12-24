@@ -44,7 +44,7 @@ import { BudgetModal } from './components/BudgetModal';
 import { DailyAllowanceModal } from './components/DailyAllowanceModal';
 import { ConfirmDialog, ConfirmState } from './components/ConfirmDialog';
 import { checkAppUpdate, ReleaseCheckResult } from './utils/updater';
-import { popTopBackHandler, subscribeBackStackDepth } from './utils/backStack';
+import { popTopBackHandler } from './utils/backStack';
 
 declare global {
   interface Window {
@@ -73,9 +73,6 @@ export const App: React.FC = () => {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [syncingDeepSeek, setSyncingDeepSeek] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
-  const [modalDepth, setModalDepth] = useState(0);
-
-  useEffect(() => subscribeBackStackDepth(setModalDepth), []);
 
   const lastRootBackTimeRef = useRef<number>(0);
   const activeTabRef = useRef<ActiveTab>(activeTab);
@@ -681,12 +678,8 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Main Views (Fixed App Shell: Header & Bottom Bar never scroll; locked when any modal is open) */}
-      <main
-        className={`flex-1 min-h-0 flex flex-col overflow-hidden ${
-          modalDepth > 0 ? 'pointer-events-none select-none' : ''
-        }`}
-      >
+      {/* Main Views (Fixed App Shell: Header & Bottom Bar never scroll) */}
+      <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {activeTab === 'weekly' && (
         <WeeklyTab
           data={data}
@@ -762,11 +755,7 @@ export const App: React.FC = () => {
       </main>
 
       {/* Bottom Tab Bar: Fixed inside App Shell (shrink-0, never scrolls) */}
-      <nav
-        className={`shrink-0 z-40 bg-[var(--bg-card)]/95 backdrop-blur-md border-t border-[var(--border-soft)] ${
-          modalDepth > 0 ? 'pointer-events-none' : ''
-        }`}
-      >
+      <nav className="shrink-0 z-40 bg-[var(--bg-card)]/95 backdrop-blur-md border-t border-[var(--border-soft)]">
         <div className="max-w-md mx-auto grid grid-cols-5 items-center h-16 px-2">
           <button
             onClick={() => setActiveTab('weekly')}

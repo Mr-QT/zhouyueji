@@ -18,6 +18,7 @@ import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
 import { ConfirmState } from './ConfirmDialog';
+import { CustomSelect } from './CustomSelect';
 
 interface Props {
   data: AppData;
@@ -376,7 +377,7 @@ export const BalancesTab: React.FC<Props> = ({
       {liveActive && (
         <div
           onClick={() => setActiveAccount(null)}
-          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
+          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -557,7 +558,7 @@ export const BalancesTab: React.FC<Props> = ({
       {isFormModalOpen && (
         <div
           onClick={() => setIsFormModalOpen(false)}
-          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
+          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -610,17 +611,16 @@ export const BalancesTab: React.FC<Props> = ({
                   <label className="text-[11px] text-[var(--text-secondary)] block mb-1">
                     储值币种
                   </label>
-                  <select
+                  <CustomSelect
+                    title="选择储值币种"
                     value={formCurrency}
-                    onChange={(e) => setFormCurrency(e.target.value as CurrencyCode)}
-                    className="w-full min-w-0 px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
-                  >
-                    {(Object.keys(CURRENCY_META) as CurrencyCode[]).map((c) => (
-                      <option key={c} value={c}>
-                        {CURRENCY_META[c].flag} {c}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setFormCurrency(v as CurrencyCode)}
+                    options={(Object.keys(CURRENCY_META) as CurrencyCode[]).map((c) => ({
+                      value: c,
+                      label: `${CURRENCY_META[c].flag} ${c}`,
+                      subLabel: `${CURRENCY_META[c].label} (${CURRENCY_META[c].symbol})`,
+                    }))}
+                  />
                 </div>
               </div>
 

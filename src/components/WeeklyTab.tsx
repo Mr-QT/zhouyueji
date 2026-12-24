@@ -557,7 +557,7 @@ export const WeeklyTab: React.FC<Props> = ({
       {isRangePickerOpen && (
         <div
           onClick={() => setIsRangePickerOpen(false)}
-          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
+          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}

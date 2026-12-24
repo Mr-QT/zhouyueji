@@ -153,7 +153,7 @@ export const SettingsModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-page)] overflow-hidden touch-none">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-page)] overflow-hidden">
       {/* Top Bar */}
       <div className="shrink-0 px-4 py-3.5 bg-[var(--bg-card)] border-b border-[var(--border-soft)] flex items-center justify-between">
         <div>
@@ -361,7 +361,7 @@ export const SettingsModal: React.FC<Props> = ({
       {activeSheet === 'categories' && (
         <div
           onClick={() => setActiveSheet('none')}
-          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
+          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -504,7 +504,7 @@ export const SettingsModal: React.FC<Props> = ({
       {activeSheet === 'payments' && (
         <div
           onClick={() => setActiveSheet('none')}
-          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
+          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
