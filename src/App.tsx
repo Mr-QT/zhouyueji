@@ -401,43 +401,81 @@ export const App: React.FC = () => {
     const ym = formatMonthYM(new Date());
     const periodKey = `deepseek_usage_${ym}`;
 
+    let toastSummary = `DeepSeek 已同步：可用余额 ${info.currency === 'USD' ? '$' : '¥'}${info.totalBalance}`;
+
     setData((prev) => {
-      const dsAcc = prev.balanceAccounts.find((b) => b.id === 'bal_deepseek');
+      const dsAcc = prev.balanceAccounts.find(
+        (b) => b.provider === 'deepseek_api' || b.id === 'bal_deepseek'
+      );
       const prevSynced = dsAcc?.lastSyncedBalance;
       let consumedDeltaCNY = 0;
 
       if (prevSynced !== undefined && info.totalBalance < prevSynced) {
         const deltaNative = Number((prevSynced - info.totalBalance).toFixed(2));
         consumedDeltaCNY = convertToCNY(deltaNative, info.currency, prev.exchangeRates.ratesToCNY);
+        toastSummary = `DeepSeek 消耗 ${info.currency === 'USD' ? '$' : '¥'}${deltaNative}（已计入本月用量），余 ${info.currency === 'USD' ? '$' : '¥'}${info.totalBalance}`;
+      } else if (prevSynced !== undefined && info.totalBalance > prevSynced) {
+        const rechargedNative = Number((info.totalBalance - prevSynced).toFixed(2));
+        toastSummary = `检测到 DeepSeek 充值 +${info.currency === 'USD' ? '$' : '¥'}${rechargedNative}，余 ${info.currency === 'USD' ? '$' : '¥'}${info.totalBalance}`;
       }
 
-      const nextAccounts = prev.balanceAccounts.map((acc) => {
-        if (acc.id !== 'bal_deepseek') return acc;
-        const nextLogs = [...acc.logs];
-        if (prevSynced !== undefined && info.totalBalance !== prevSynced) {
-          const diff = Number((info.totalBalance - prevSynced).toFixed(2));
-          nextLogs.unshift({
-            id: `blog_ds_${Date.now().toString(36)}`,
-            type: diff > 0 ? 'recharge' : 'api_sync',
-            amount: diff,
-            balanceAfter: info.totalBalance,
-            date: formatDateYMD(new Date()),
-            note: diff > 0 ? '开放平台余额增加/充值' : 'API 调用消耗同步',
-            createdAt: Date.now(),
-          });
-        }
-        return {
-          ...acc,
-          apiKey: apiKey.trim(),
-          currency: info.currency,
-          balance: info.totalBalance,
-          grantedBalance: info.grantedBalance,
-          toppedUpBalance: info.toppedUpBalance,
-          lastSyncedBalance: info.totalBalance,
-          lastSyncTime: `今日 ${nowTime}`,
-          logs: nextLogs.slice(0, 120),
-        };
-      });
+      const nextAccounts = dsAcc
+        ? prev.balanceAccounts.map((acc) => {
+            if (acc.id !== dsAcc.id) return acc;
+            const nextLogs = [...acc.logs];
+            if (prevSynced !== undefined && info.totalBalance !== prevSynced) {
+              const diff = Number((info.totalBalance - prevSynced).toFixed(2));
+              nextLogs.unshift({
+                id: `blog_ds_${Date.now().toString(36)}`,
+                type: diff > 0 ? 'recharge' : 'api_sync',
+                amount: diff,
+                balanceAfter: info.totalBalance,
+                date: formatDateYMD(new Date()),
+                note: diff > 0 ? '检测到开放平台充值入账' : 'API 调用消耗自动同步',
+                createdAt: Date.now(),
+              });
+            }
+            return {
+              ...acc,
+              apiKey: apiKey.trim(),
+              currency: info.currency,
+              balance: info.totalBalance,
+              grantedBalance: info.grantedBalance,
+              toppedUpBalance: info.toppedUpBalance,
+              lastSyncedBalance: info.totalBalance,
+              lastSyncTime: `今日 ${nowTime}`,
+              logs: nextLogs.slice(0, 120),
+            };
+          })
+        : [
+            ...prev.balanceAccounts,
+            {
+              id: 'bal_deepseek',
+              name: 'DeepSeek API 余额',
+              icon: 'Bot',
+              color: '#4F7CAC',
+              currency: info.currency,
+              balance: info.totalBalance,
+              pinnedTopLevel: false,
+              provider: 'deepseek_api' as const,
+              apiKey: apiKey.trim(),
+              grantedBalance: info.grantedBalance,
+              toppedUpBalance: info.toppedUpBalance,
+              lastSyncedBalance: info.totalBalance,
+              lastSyncTime: `今日 ${nowTime}`,
+              logs: [
+                {
+                  id: `blog_ds_init_${Date.now().toString(36)}`,
+                  type: 'recharge' as const,
+                  amount: info.totalBalance,
+                  balanceAfter: info.totalBalance,
+                  date: formatDateYMD(new Date()),
+                  note: '首次接入 DeepSeek 开放平台余额',
+                  createdAt: Date.now(),
+                },
+              ],
+            },
+          ];
 
       let nextTransactions = prev.transactions;
       if (consumedDeltaCNY > 0) {
@@ -477,7 +515,7 @@ export const App: React.FC = () => {
       };
     });
 
-    showToast(`DeepSeek 已同步：可用余额 ${info.currency === 'USD' ? '$' : '¥'}${info.totalBalance}`);
+    showToast(toastSummary);
   };
 
   /** Sync Campus Network Balance when scraped from SCU embedded WebView */
@@ -737,6 +775,7 @@ export const App: React.FC = () => {
           onDeleteBalanceAccount={handleDeleteBalanceAccount}
           onSaveDeepSeekKeyAndSync={handleSaveDeepSeekKeyAndSync}
           onRequestConfirm={setConfirmState}
+          onOpenSettings={() => setIsSettingsOpen(true)}
           syncingDeepSeek={syncingDeepSeek}
         />
       )}

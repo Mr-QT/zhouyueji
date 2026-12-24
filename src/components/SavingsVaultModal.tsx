@@ -299,7 +299,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[90vh] flex flex-col overscroll-contain"
+        className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-4 space-y-3 max-h-[90vh] flex flex-col overscroll-contain"
       >
         <div className="flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -507,8 +507,8 @@ export const SavingsVaultModal: React.FC<Props> = ({
 
             <div className="text-xs font-bold text-[var(--text-secondary)]">存钱打卡记录</div>
             {data.savings.records.length === 0 ? (
-              <div className="text-center py-6 text-xs text-[var(--text-secondary)]">
-                还没有存钱打卡记录，在上方输入金额点「确认存入小金库」即可记录！
+              <div className="text-center py-3 text-xs text-[var(--text-secondary)]">
+                暂无打卡记录，输入金额点击「确认存入小金库」即可记录
               </div>
             ) : (
               <div className="space-y-2">

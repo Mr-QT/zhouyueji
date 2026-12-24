@@ -108,6 +108,7 @@ export interface BudgetConfig {
 
 export interface ExchangeRateConfig {
   ratesToCNY: Record<CurrencyCode, number>;
+  displayCurrency?: CurrencyCode;
   lastUpdated: string;
   manualOverrides: Partial<Record<CurrencyCode, boolean>>;
 }
@@ -154,6 +155,16 @@ export interface AppData {
   exchangeRates: ExchangeRateConfig;
   savings: SavingsConfig;
   processedBillingKeys: string[];
+}
+
+export interface BalanceTemplate {
+  name: string;
+  icon: string;
+  color: string;
+  currency: CurrencyCode;
+  pinnedTopLevel?: boolean;
+  provider?: 'standard' | 'deepseek_api' | 'scu_net';
+  desc: string;
 }
 
 export interface SubscriptionTemplate {

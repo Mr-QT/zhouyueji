@@ -8,10 +8,12 @@ interface Props {
 
 /**
  * SmartScroll:
- * - If content fits inside the visible height, locks scrolling completely (`overflow-y-hidden`)
- *   so short/empty screens have ZERO wobble or scroll.
- * - The moment new items cause content to exceed the container height, automatically enables
- *   smooth isolated scrolling (`overflow-y-auto overscroll-none`).
+ * Measures the actual bottom edge of the last rendered element inside `inner` against
+ * the visible bottom edge of `outer`.
+ * - If every card/text fits cleanly inside the viewport (ignoring trailing whitespace/padding),
+ *   locks scrolling (`overflow-y-hidden`) so there is ZERO wobble.
+ * - The instant any card or text extends even 2px past the visible bottom, unlocks smooth
+ *   isolated scrolling (`overflow-y-auto touch-pan-y`).
  */
 export const SmartScroll: React.FC<Props> = ({
   children,
@@ -28,16 +30,41 @@ export const SmartScroll: React.FC<Props> = ({
     if (!outer || !inner) return;
 
     const check = () => {
-      const needsScroll = inner.scrollHeight > outer.clientHeight + 2;
-      setCanScroll((prev) => (prev === needsScroll ? prev : needsScroll));
+      const outerRect = outer.getBoundingClientRect();
+      if (outerRect.height <= 0) return;
+
+      // Measure actual visual bottom of the deepest visible child element
+      const lastEl = inner.lastElementChild as HTMLElement | null;
+      let contentBottom = inner.getBoundingClientRect().bottom;
+      if (lastEl) {
+        contentBottom = lastEl.getBoundingClientRect().bottom;
+      }
+
+      // Account for current scrollTop if already scrolled down
+      const effectiveBottom = contentBottom + outer.scrollTop;
+      const needsScroll = effectiveBottom > outerRect.bottom + 2;
+
+      setCanScroll((prev) => {
+        if (!needsScroll && outer.scrollTop > 0) {
+          outer.scrollTop = 0;
+        }
+        return prev === needsScroll ? prev : needsScroll;
+      });
     };
 
-    check();
+    const rafId = requestAnimationFrame(check);
     const ro = new ResizeObserver(check);
     ro.observe(outer);
     ro.observe(inner);
 
-    return () => ro.disconnect();
+    const mo = new MutationObserver(check);
+    mo.observe(inner, { childList: true, subtree: true });
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+      mo.disconnect();
+    };
   }, []);
 
   return (

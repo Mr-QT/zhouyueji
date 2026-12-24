@@ -1,9 +1,9 @@
 {
-    "version":  "1.6.3",
+    "version":  "1.6.4",
     "versionCode":  6,
     "minNativeCode":  6,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.3/web-bundle-v1.6.3.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.3/zhouyueji-v1.6.3.apk",
-    "notes":  "1. 全应用引入按需自适应滚动（SmartScroll）：一眼看全的页面（如首页、空状态自动扣费页、存钱小金库等）完全锁定不晃动，内容增多超出屏幕时自动开启平滑滚动；首页默认仅展示最新 3 笔记账（新记从上到下替换），超出时可点「查看全部」；2. 全应用所有修改/编辑操作均新增二次确认弹窗（修改账单、编辑余额池、校准余额、修改订阅、微调汇率、修改预算、修改存钱目标与提醒）。",
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.4/web-bundle-v1.6.4.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.4/zhouyueji-v1.6.4.apk",
+    "notes":  "1. SmartScroll 按最后一个元素实际底边精准判定，彻底消除一眼看全界面（如存钱小金库）的轻微晃动且绝不截断卡片；首页整体固定不滑动，仅「最近记账」卡片内部按需滚动，标题精简为「最近记账」；2. 余额管理与自动扣费初始保持纯净，所有推荐模板（余额 10 款、自动扣费 14 款）收纳至各自「新增」弹窗内；DeepSeek 与其他按量计费项目同级，余额变多自动算充值、变少自动算用量；自动扣费卡片支持在汇率编辑弹窗内直接框选展示币种；3. 重构自动扣费与余额管理标题栏及顶部主卡面，精简文案并改为点击余额卡片直接修改。",
     "publishedAt":  "2026-12-25"
 }

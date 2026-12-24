@@ -223,10 +223,10 @@ export const WeeklyTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* SmartScroll Content Area: Zero scroll when content fits; auto-scrolls if taller */}
-      <SmartScroll className="flex-1 px-4" innerClassName="pb-3 space-y-3">
+      {/* Fixed Non-Scrolling Home Container: Only 最近记账 inner list scrolls! */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden px-4 pb-3 space-y-3">
         {/* Minimalist Weekly / Custom Range Hero Card */}
-        <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 shadow-xs space-y-3.5">
+        <div className="shrink-0 rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-xs space-y-3">
           <div className="flex items-center justify-between gap-1.5">
             {customRange ? (
               <div className="flex items-center gap-1.5 min-w-0">
@@ -374,7 +374,7 @@ export const WeeklyTab: React.FC<Props> = ({
         {/* Compact Secondary Entry: Savings Vault */}
         <div
           onClick={onOpenSavingsVault}
-          className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] px-4 py-3.5 shadow-2xs space-y-2 cursor-pointer active:scale-[0.99] transition-transform"
+          className="shrink-0 rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] px-4 py-3 shadow-2xs space-y-2 cursor-pointer active:scale-[0.99] transition-transform"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -422,9 +422,9 @@ export const WeeklyTab: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Empty State or Recent Stream (Home shows latest 3 items top-to-bottom so it fits on 1 screen!) */}
+        {/* Empty State or Inner-Scrollable Recent Transactions Card */}
         {periodTxs.length === 0 ? (
-          <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-6 text-center space-y-2.5">
+          <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-6 text-center space-y-2.5 shrink-0">
             <div className="w-11 h-11 rounded-2xl bg-[var(--accent)]/10 text-[var(--accent)] flex items-center justify-center mx-auto">
               <Sparkles className="w-5 h-5" />
             </div>
@@ -452,23 +452,21 @@ export const WeeklyTab: React.FC<Props> = ({
               )}
             </div>
           </div>
-        ) : !customRange ? (
-          <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] overflow-hidden shadow-2xs">
-            <div className="px-4 py-2.5 bg-[var(--bg-subtle)]/60 border-b border-[var(--border-soft)] flex items-center justify-between text-xs">
+        ) : (
+          <div className="flex-1 min-h-0 rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] overflow-hidden shadow-2xs flex flex-col">
+            <div className="shrink-0 px-4 py-2.5 bg-[var(--bg-subtle)]/60 border-b border-[var(--border-soft)] flex items-center justify-between text-xs">
               <span className="font-bold text-[var(--text-primary)]">
-                最近记账（共 {periodTxs.length} 笔）
+                {customRange ? '区间明细' : '最近记账'}
               </span>
-              {periodTxs.length > 3 && (
-                <button
-                  onClick={onOpenSearch}
-                  className="text-[11px] font-semibold text-[var(--accent)]"
-                >
-                  查看全部 ›
-                </button>
-              )}
+              <button
+                onClick={onOpenSearch}
+                className="text-[11px] font-semibold text-[var(--accent)]"
+              >
+                查看全部 ›
+              </button>
             </div>
-            <div className="divide-y divide-[var(--border-soft)]">
-              {periodTxs.slice(0, 3).map((tx) => {
+            <SmartScroll className="flex-1" innerClassName="divide-y divide-[var(--border-soft)]">
+              {periodTxs.map((tx) => {
                 const cat = catMap.get(tx.categoryId);
                 const ch = tx.paymentMethodId ? channelMap.get(tx.paymentMethodId) : undefined;
                 return (
@@ -489,6 +487,11 @@ export const WeeklyTab: React.FC<Props> = ({
                           <span className="text-sm font-semibold truncate">
                             {cat?.name || '未分类'}
                           </span>
+                          {tx.subscriptionId && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-[var(--accent)]/12 text-[var(--accent)] text-[10px] font-semibold shrink-0">
+                              自动扣费
+                            </span>
+                          )}
                           {ch && (
                             <span
                               className="px-1.5 py-0.5 rounded-md text-[10px] font-medium shrink-0"
@@ -519,109 +522,17 @@ export const WeeklyTab: React.FC<Props> = ({
                   </button>
                 );
               })}
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {groupedDays.map((group) => (
-              <div
-                key={group.date}
-                className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] overflow-hidden shadow-2xs"
-              >
-                <div className="px-4 py-2.5 bg-[var(--bg-subtle)]/60 border-b border-[var(--border-soft)] flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-[var(--text-primary)]">
-                      {group.date.slice(5).replace('-', '月')}日
-                    </span>
-                    <span className="text-[var(--text-secondary)]">
-                      {group.date === todayStr ? '今天' : getWeekdayCN(group.date)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3 text-[11px] text-[var(--text-secondary)]">
-                    {group.dayIncome > 0 && (
-                      <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                        收 +{formatMoney(group.dayIncome)}
-                      </span>
-                    )}
-                    {group.dayExpense > 0 && <span>支 {formatMoney(group.dayExpense)}</span>}
-                  </div>
-                </div>
-
-                <div className="divide-y divide-[var(--border-soft)]">
-                  {group.items.map((tx) => {
-                    const cat = catMap.get(tx.categoryId);
-                    const ch = tx.paymentMethodId ? channelMap.get(tx.paymentMethodId) : undefined;
-                    return (
-                      <button
-                        key={tx.id}
-                        onClick={() => onEditTx(tx)}
-                        className="w-full px-4 py-3 flex items-center justify-between hover:bg-[var(--bg-subtle)]/40 active:bg-[var(--bg-subtle)] transition-colors text-left"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-2xs"
-                            style={{ backgroundColor: cat?.color || '#98A0AE' }}
-                          >
-                            <DynamicIcon name={cat?.icon || 'MoreHorizontal'} className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-sm font-semibold truncate">
-                                {cat?.name || '未分类'}
-                              </span>
-                              {tx.subscriptionId && (
-                                <span className="px-1.5 py-0.5 rounded-md bg-[var(--accent)]/12 text-[var(--accent)] text-[10px] font-semibold shrink-0">
-                                  自动扣费
-                                </span>
-                              )}
-                              {ch && (
-                                <span
-                                  className="px-1.5 py-0.5 rounded-md text-[10px] font-medium shrink-0"
-                                  style={{
-                                    backgroundColor: `${ch.color}1F`,
-                                    color: ch.color,
-                                  }}
-                                >
-                                  {ch.name}
-                                </span>
-                              )}
-                            </div>
-                            {tx.note && (
-                              <div className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
-                                {tx.note}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="text-right shrink-0 ml-3">
-                          <div
-                            className={`text-sm font-bold ${
-                              tx.type === 'income'
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-[var(--text-primary)]'
-                            }`}
-                          >
-                            {tx.type === 'income' ? '+' : '-'}
-                            {formatMoney(tx.amount)}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
+            </SmartScroll>
           </div>
         )}
 
         {isOverBudget && (
-          <div className="rounded-2xl bg-rose-500/10 border border-rose-500/20 px-4 py-2.5 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400">
+          <div className="shrink-0 rounded-2xl bg-rose-500/10 border border-rose-500/20 px-4 py-2 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>本周日常开销已超过周预算 {formatMoney(budgetUsed - weeklyBudget)}，注意适当节流哦。</span>
           </div>
         )}
-      </SmartScroll>
+      </div>
 
       {/* Custom Date Range Picker Sheet (Ephemeral, restores to natural week automatically!) */}
       {isRangePickerOpen && (

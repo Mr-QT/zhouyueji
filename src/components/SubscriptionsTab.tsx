@@ -188,7 +188,9 @@ export const SubscriptionsTab: React.FC<Props> = ({
     };
   }, [data.subscriptions, settlingSub, onScrapedCampusBalance, onShowToast]);
 
-  // Manual rate edit state
+  // Manual rate edit + display currency selector state
+  const displayCurrency: CurrencyCode = data.exchangeRates.displayCurrency || 'USD';
+  const [draftDisplayCurrency, setDraftDisplayCurrency] = useState<CurrencyCode>(displayCurrency);
   const [draftRates, setDraftRates] = useState<Record<CurrencyCode, string>>({
     CNY: '1',
     USD: String(data.exchangeRates.ratesToCNY.USD),
@@ -417,6 +419,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
   };
 
   const openRateEditor = () => {
+    setDraftDisplayCurrency(data.exchangeRates.displayCurrency || 'USD');
     setDraftRates({
       CNY: '1',
       USD: String(rates.USD),
@@ -441,18 +444,19 @@ export const SubscriptionsTab: React.FC<Props> = ({
       }
     });
     onRequestConfirm({
-      title: '确认保存汇率修改？',
-      message: '保存后所有外币订阅将按新汇率重新折算为人民币。',
+      title: '确认保存汇率设置？',
+      message: `主卡片将展示 ${CURRENCY_META[draftDisplayCurrency].label} 汇率，外币订阅将按最新汇率折算。`,
       confirmText: '确认修改',
       variant: 'primary',
       onConfirm: () => {
         onUpdateExchangeRates({
           ratesToCNY: nextRates,
+          displayCurrency: draftDisplayCurrency,
           lastUpdated: `${data.exchangeRates.lastUpdated.split(' ')[0]} (含手动微调)`,
           manualOverrides: overrides,
         });
         setIsRateModalOpen(false);
-        onShowToast('汇率微调已保存，外币订阅已重新折算');
+        onShowToast('汇率与展示币种已保存');
       },
     });
   };
@@ -464,7 +468,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
         <div className="min-w-0">
           <h1 className="text-xl font-bold tracking-tight">自动扣费与用量管理</h1>
           <p className="text-xs text-[var(--text-secondary)] truncate">
-            固定订阅 · DeepSeek API · 校园网按量结算
+            固定订阅 · 按量计费
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -507,10 +511,15 @@ export const SubscriptionsTab: React.FC<Props> = ({
             <div className="text-white/75 text-[11px]">年度固定订阅预估</div>
             <div className="font-bold text-sm mt-0.5">{formatMoney(yearlyFixedTotal)} / 年</div>
           </div>
-          <div className="bg-white/12 rounded-2xl px-3 py-2 space-y-0.5">
+          <div
+            onClick={openRateEditor}
+            className="bg-white/12 rounded-2xl px-3 py-2 space-y-0.5 cursor-pointer active:bg-white/20 transition-colors"
+          >
             <div className="flex items-center justify-between">
-              <span className="text-white/75 text-[11px]">美元汇率</span>
-              <div className="flex items-center gap-1">
+              <span className="text-white/75 text-[11px]">
+                {CURRENCY_META[displayCurrency].label.split(' ')[0]}汇率
+              </span>
+              <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                 <button
                   onClick={handleRefreshLiveRates}
                   disabled={refreshingRates}
@@ -522,119 +531,22 @@ export const SubscriptionsTab: React.FC<Props> = ({
                 <button
                   onClick={openRateEditor}
                   className="p-1 rounded-lg bg-white/15 hover:bg-white/25"
-                  title="微调汇率"
+                  title="编辑与切换展示汇率"
                 >
                   <Edit3 className="w-3 h-3" />
                 </button>
               </div>
             </div>
-            <div className="font-bold text-sm">1 USD ≈ ¥{rates.USD}</div>
+            <div className="font-bold text-sm">
+              1 {displayCurrency} ≈ ¥{rates[displayCurrency]}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* DeepSeek Open Platform Live API Usage Card */}
-      <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs space-y-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[#4F7CAC] text-white flex items-center justify-center shrink-0 shadow-2xs">
-              <Bot className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-bold text-sm">DeepSeek 开放平台用量</span>
-                <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 text-sky-600 dark:text-sky-400 text-[10px] font-bold">
-                  API 直连
-                </span>
-              </div>
-              <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
-                {deepseekAcc?.apiKey
-                  ? `平台可用余额 ${formatMoney(
-                      deepseekAcc.balance,
-                      deepseekAcc.currency
-                    )} · ${deepseekAcc.lastSyncTime || '已同步'}`
-                  : '接入 API Key 自动同步平台余额并统计月度用量花销'}
-              </div>
-            </div>
-          </div>
-
-          <div className="text-right shrink-0">
-            <div className="text-[10px] text-[var(--text-secondary)]">本月已用</div>
-            <div className="text-base font-extrabold text-[var(--text-primary)]">
-              {formatMoney(deepseekMonthSpent)}
-            </div>
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-[var(--border-soft)] flex items-center justify-between gap-2">
-          <button
-            onClick={() => {
-              setDsKeyDraft(deepseekAcc?.apiKey || '');
-              setIsDeepSeekModalOpen(true);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
-          >
-            <KeyRound className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>{deepseekAcc?.apiKey ? '更换 Key' : '填入 API Key'}</span>
-          </button>
-
-          {deepseekAcc?.apiKey && (
-            <button
-              onClick={() => onSaveDeepSeekKeyAndSync(deepseekAcc.apiKey!)}
-              disabled={syncingDeepSeek}
-              className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shadow-2xs"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncingDeepSeek ? 'animate-spin' : ''}`} />
-              <span>刷新开放平台用量</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Quick Preset Templates Bar */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between px-0.5">
-          <span className="text-xs font-semibold text-[var(--text-secondary)]">
-            热门模板（云服务器 / 川大校园网 / AI 订阅）
-          </span>
-          <button
-            onClick={openRateEditor}
-            className="text-[11px] text-[var(--accent)] flex items-center gap-1 font-medium shrink-0"
-          >
-            <Globe className="w-3 h-3" />
-            <span>汇率设置</span>
-          </button>
-        </div>
-        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-          {SUBSCRIPTION_TEMPLATES.map((tpl) => (
-            <button
-              key={tpl.name}
-              onClick={() => openNewModal(tpl)}
-              className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] shrink-0 shadow-2xs active:scale-95 transition-transform"
-            >
-              <div
-                className="w-7 h-7 rounded-xl flex items-center justify-center text-white"
-                style={{ backgroundColor: tpl.color }}
-              >
-                <DynamicIcon name={tpl.icon} className="w-4 h-4" />
-              </div>
-              <div className="text-left">
-                <div className="text-xs font-semibold leading-tight">{tpl.name}</div>
-                <div className="text-[10px] text-[var(--text-secondary)]">
-                  {tpl.billingMode === 'variable'
-                    ? `超额 ¥${tpl.unitPrice}/${tpl.unitName}`
-                    : `${CURRENCY_META[tpl.currency].symbol}${tpl.defaultAmount}/${getCycleLabel(
-                        tpl.cycle
-                      ).slice(1)}`}
-                </div>
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Status Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      {/* Status Filter Tabs (Only shown when user has items) */}
+      {data.subscriptions.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {(
           [
             { key: 'all', label: `全部 (${data.subscriptions.length})` },
@@ -655,7 +567,8 @@ export const SubscriptionsTab: React.FC<Props> = ({
             {tab.label}
           </button>
         ))}
-      </div>
+        </div>
+      )}
 
       {/* Subscription Cards */}
       {filteredSubs.length === 0 ? (
@@ -665,8 +578,15 @@ export const SubscriptionsTab: React.FC<Props> = ({
           </div>
           <div className="text-sm font-semibold">暂无周期扣费项目</div>
           <p className="text-xs text-[var(--text-secondary)]">
-            点击上方「海外云服务器」「川大校园网」「Gemini Pro」等模板可一键添加。
+            点击右上角「新增」可从 14 款热门模板一键添加订阅或按量项目。
           </p>
+          <button
+            onClick={() => openNewModal()}
+            className="mt-1 px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold shadow-sm inline-flex items-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>新增扣费 / 按量项目</span>
+          </button>
         </div>
       ) : (
         <div className="space-y-3">
@@ -796,6 +716,31 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {(sub.name.toLowerCase().includes('deepseek') ||
+                          sub.paymentMethodId === 'pm_bal_deepseek') && (
+                          <>
+                            <button
+                              onClick={() => {
+                                setDsKeyDraft(deepseekAcc?.apiKey || '');
+                                setIsDeepSeekModalOpen(true);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-[var(--bg-subtle)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <KeyRound className="w-3 h-3 text-[var(--accent)] shrink-0" />
+                              <span className="text-[11px]">Key</span>
+                            </button>
+                            {deepseekAcc?.apiKey && (
+                              <button
+                                onClick={() => onSaveDeepSeekKeyAndSync(deepseekAcc.apiKey!)}
+                                disabled={syncingDeepSeek}
+                                className="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400 text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <RefreshCw className={`w-3 h-3 shrink-0 ${syncingDeepSeek ? 'animate-spin' : ''}`} />
+                                <span>同步余额</span>
+                              </button>
+                            )}
+                          </>
+                        )}
                         {sub.portalUrl && (
                           <button
                             onClick={() => openPortalUrl(sub.portalUrl!, `${sub.name}`)}
@@ -1086,6 +1031,42 @@ export const SubscriptionsTab: React.FC<Props> = ({
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-4 pr-0.5">
+            {/* Recommended Templates Inside Add Modal (keeps main page super clean!) */}
+            {!editingSub && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  热门模板快捷填充（共 {SUBSCRIPTION_TEMPLATES.length} 款）
+                </div>
+                <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                  {SUBSCRIPTION_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.name}
+                      type="button"
+                      onClick={() => openNewModal(tpl)}
+                      className="flex items-center gap-2 px-2.5 py-2 rounded-2xl bg-[var(--bg-subtle)]/80 hover:bg-[var(--bg-subtle)] shrink-0 active:scale-95 transition-transform"
+                    >
+                      <div
+                        className="w-7 h-7 rounded-xl flex items-center justify-center text-white shrink-0"
+                        style={{ backgroundColor: tpl.color }}
+                      >
+                        <DynamicIcon name={tpl.icon} className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="text-left">
+                        <div className="text-xs font-bold leading-tight">{tpl.name}</div>
+                        <div className="text-[10px] text-[var(--text-secondary)]">
+                          {tpl.billingMode === 'variable'
+                            ? '按量计费'
+                            : `${CURRENCY_META[tpl.currency].symbol}${tpl.defaultAmount}/${getCycleLabel(
+                                tpl.cycle
+                              ).slice(1)}`}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 rounded-2xl bg-[var(--bg-subtle)] p-1 text-xs">
               <button
                 onClick={() => setBillingMode('fixed')}
@@ -1386,26 +1367,51 @@ export const SubscriptionsTab: React.FC<Props> = ({
               <span>联网拉取今日实时汇率</span>
             </button>
 
-            <div className="space-y-2.5">
-              {(['USD', 'HKD', 'EUR', 'JPY', 'GBP'] as CurrencyCode[]).map((code) => (
-                <div key={code} className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold">
-                    {CURRENCY_META[code].flag} 1 {code} =
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[var(--text-secondary)]">¥</span>
-                    <input
-                      type="number"
-                      step="0.001"
-                      value={draftRates[code]}
-                      onChange={(e) =>
-                        setDraftRates((prev) => ({ ...prev, [code]: e.target.value }))
-                      }
-                      className="w-24 min-w-0 px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-right font-bold outline-none"
-                    />
+            <div className="space-y-2">
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                点击任意币种行即可框选为卡片展示汇率：
+              </div>
+              {(['USD', 'HKD', 'EUR', 'JPY', 'GBP'] as CurrencyCode[]).map((code) => {
+                const isPicked = draftDisplayCurrency === code;
+                return (
+                  <div
+                    key={code}
+                    onClick={() => setDraftDisplayCurrency(code)}
+                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border text-xs cursor-pointer transition-all ${
+                      isPicked
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/10 ring-1 ring-[var(--accent)]'
+                        : 'border-transparent bg-[var(--bg-subtle)]/55'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-semibold whitespace-nowrap">
+                        {CURRENCY_META[code].flag} 1 {code} =
+                      </span>
+                      {isPicked && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-[var(--accent)] text-white text-[10px] font-bold shrink-0">
+                          展示中
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="flex items-center gap-1.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="text-[var(--text-secondary)]">¥</span>
+                      <input
+                        type="number"
+                        step="0.001"
+                        value={draftRates[code]}
+                        onFocus={() => setDraftDisplayCurrency(code)}
+                        onChange={(e) =>
+                          setDraftRates((prev) => ({ ...prev, [code]: e.target.value }))
+                        }
+                        className="w-24 min-w-0 px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] text-right font-bold outline-none"
+                      />
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <button

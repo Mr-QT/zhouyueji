@@ -9,10 +9,11 @@ import {
   ArrowUpRight,
   Sliders,
   AlertTriangle,
-  Pencil,
+  Settings,
+  Wallet,
 } from 'lucide-react';
-import { AppData, BalanceAccount, CurrencyCode } from '../types';
-import { CURRENCY_META, MORANDI_PALETTE, SELECTABLE_ICONS } from '../constants';
+import { AppData, BalanceAccount, BalanceTemplate, CurrencyCode } from '../types';
+import { BALANCE_TEMPLATES, CURRENCY_META, MORANDI_PALETTE, SELECTABLE_ICONS } from '../constants';
 import { convertToCNY, formatMoney, getUnifiedChannels, triggerKeyHaptic } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
@@ -30,6 +31,7 @@ interface Props {
   onDeleteBalanceAccount: (accountId: string) => void;
   onSaveDeepSeekKeyAndSync: (apiKey: string) => Promise<void>;
   onRequestConfirm: (cfg: ConfirmState) => void;
+  onOpenSettings: () => void;
   syncingDeepSeek: boolean;
 }
 
@@ -42,6 +44,7 @@ export const BalancesTab: React.FC<Props> = ({
   onDeleteBalanceAccount,
   onSaveDeepSeekKeyAndSync,
   onRequestConfirm,
+  onOpenSettings,
   syncingDeepSeek,
 }) => {
   const [activeAccount, setActiveAccount] = useState<BalanceAccount | null>(null);
@@ -66,6 +69,7 @@ export const BalancesTab: React.FC<Props> = ({
   const [formColor, setFormColor] = useState(MORANDI_PALETTE[7]);
   const [formIcon, setFormIcon] = useState('Server');
   const [formPinned, setFormPinned] = useState(false);
+  const [formProvider, setFormProvider] = useState<'standard' | 'deepseek_api' | 'scu_net'>('standard');
 
   const rates = data.exchangeRates.ratesToCNY;
 
@@ -99,14 +103,25 @@ export const BalancesTab: React.FC<Props> = ({
     setApiKeyDraft(acc.apiKey || '');
   };
 
-  const openCreateForm = () => {
+  const openCreateForm = (tpl?: BalanceTemplate) => {
     setEditingAccount(null);
-    setFormName('');
-    setFormCurrency('CNY');
-    setFormBalanceStr('');
-    setFormColor(MORANDI_PALETTE[7]);
-    setFormIcon('Server');
-    setFormPinned(false);
+    if (tpl) {
+      setFormName(tpl.name);
+      setFormCurrency(tpl.currency);
+      setFormBalanceStr('');
+      setFormColor(tpl.color);
+      setFormIcon(tpl.icon);
+      setFormPinned(Boolean(tpl.pinnedTopLevel));
+      setFormProvider(tpl.provider || 'standard');
+    } else {
+      setFormName('');
+      setFormCurrency('CNY');
+      setFormBalanceStr('');
+      setFormColor(MORANDI_PALETTE[7]);
+      setFormIcon('Wallet');
+      setFormPinned(false);
+      setFormProvider('standard');
+    }
     setIsFormModalOpen(true);
   };
 
@@ -118,6 +133,7 @@ export const BalancesTab: React.FC<Props> = ({
     setFormColor(acc.color);
     setFormIcon(acc.icon);
     setFormPinned(Boolean(acc.pinnedTopLevel));
+    setFormProvider(acc.provider || 'standard');
     setIsFormModalOpen(true);
   };
 
@@ -160,7 +176,7 @@ export const BalancesTab: React.FC<Props> = ({
         currency: formCurrency,
         balance: safeBal,
         pinnedTopLevel: formPinned,
-        provider: 'standard',
+        provider: formProvider,
       });
     }
     setIsFormModalOpen(false);
@@ -204,46 +220,101 @@ export const BalancesTab: React.FC<Props> = ({
     });
   };
 
+  const lowBalanceCount = useMemo(() => {
+    return data.balanceAccounts.filter((acc) => {
+      const pmId = acc.id === 'bal_campus' ? 'pm_bal_campus' : `pm_${acc.id}`;
+      const linkedSubs = data.subscriptions.filter(
+        (s) => s.status === 'active' && s.paymentMethodId === pmId && s.billingMode !== 'variable'
+      );
+      const monthlyNeedNative = linkedSubs.reduce((s, sub) => s + sub.amount, 0);
+      return (
+        (monthlyNeedNative > 0 && acc.balance < monthlyNeedNative) ||
+        (acc.id === 'bal_campus' && acc.balance < 15 && acc.balance !== 0) ||
+        acc.balance < 0
+      );
+    }).length;
+  }, [data.balanceAccounts, data.subscriptions]);
+
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Fixed Header (Never scrolls away!) */}
+      {/* Fixed Header (Consistent with Auto-Deduction Tab!) */}
       <div className="shrink-0 px-4 pt-3 pb-2.5 flex items-center justify-between gap-2 bg-[var(--bg-page)]">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight">校园卡与余额管理</h1>
+          <h1 className="text-xl font-bold tracking-tight">余额管理</h1>
           <p className="text-xs text-[var(--text-secondary)] truncate">
-            充值入池不占周预算 · 实际消费/月扣自动扣余额
+            充值入池不占周预算
           </p>
         </div>
-        <button
-          onClick={openCreateForm}
-          className="flex items-center gap-1 px-3 py-2 rounded-2xl bg-[var(--accent)] text-white text-xs font-semibold shadow-sm shrink-0 whitespace-nowrap active:scale-95 transition-transform"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span>新增余额池</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={() => openCreateForm()}
+            className="flex items-center gap-1 px-3 py-2 rounded-2xl bg-[var(--accent)] text-white text-xs font-semibold shadow-sm whitespace-nowrap active:scale-95 transition-transform"
+          >
+            <Plus className="w-4 h-4" />
+            <span>新增</span>
+          </button>
+          <button
+            onClick={onOpenSettings}
+            className="p-2 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] text-[var(--text-secondary)]"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* SmartScroll Content Area */}
       <SmartScroll className="flex-1 px-4" innerClassName="pb-3 space-y-3.5">
-        {/* Hero Total Balance Card */}
-        <div className="rounded-3xl bg-gradient-to-br from-[#3E54AC] to-[#655DBB] text-white p-5 shadow-md space-y-3">
+        {/* Redesigned Clean Hero Balance Card */}
+        <div className="rounded-3xl bg-gradient-to-br from-[#3E54AC] to-[#655DBB] text-white p-5 shadow-md space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="text-xs text-white/80">全部储值余额池折合总计</div>
+              <div className="text-xs text-white/80">可用总余额</div>
               <div className="text-3xl font-extrabold tracking-tight mt-1">
                 {formatMoney(totalBalanceCNY)}
               </div>
             </div>
             <span className="px-2.5 py-1 rounded-full bg-white/18 text-[11px] font-medium shrink-0">
-              共 {data.balanceAccounts.length} 个账户
+              折合人民币
             </span>
           </div>
-          <div className="text-[11px] text-white/80 leading-relaxed pt-1 border-t border-white/15">
-            支持人民币与美元等多币种独立储值：三餐/热水自动扣<strong>校园卡</strong>，自动扣费项目可自动扣<strong>云服务器</strong>等预充余额。
+
+          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-white/15 text-xs">
+            <div className="bg-white/12 rounded-2xl px-3 py-2">
+              <div className="text-white/75 text-[11px]">余额账户</div>
+              <div className="font-bold text-sm mt-0.5">{data.balanceAccounts.length} 个</div>
+            </div>
+            <div className="bg-white/12 rounded-2xl px-3 py-2">
+              <div className="text-white/75 text-[11px]">账户状态</div>
+              <div className="font-bold text-sm mt-0.5">
+                {data.balanceAccounts.length === 0
+                  ? '暂未添加'
+                  : lowBalanceCount > 0
+                  ? `${lowBalanceCount} 个偏低`
+                  : '全部充足'}
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Balance Account Cards */}
+        {/* Empty State or Click-to-Edit Balance Account Cards */}
+        {data.balanceAccounts.length === 0 ? (
+          <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-7 text-center space-y-2.5">
+            <div className="w-11 h-11 rounded-2xl bg-[var(--accent)]/10 text-[var(--accent)] flex items-center justify-center mx-auto">
+              <Wallet className="w-5 h-5" />
+            </div>
+            <div className="text-sm font-semibold">暂无余额账户</div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              点击右上角「新增」可一键添加校园卡、DeepSeek、云服务器等常用账户。
+            </p>
+            <button
+              onClick={() => openCreateForm()}
+              className="mt-1 px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold shadow-sm inline-flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>新增余额账户</span>
+            </button>
+          </div>
+        ) : (
         <div className="space-y-3">
           {data.balanceAccounts.map((acc) => {
             const isDeepSeek = acc.provider === 'deepseek_api';
@@ -260,7 +331,8 @@ export const BalancesTab: React.FC<Props> = ({
             return (
               <div
                 key={acc.id}
-                className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs space-y-3"
+                onClick={() => openEditForm(acc)}
+                className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs space-y-3 cursor-pointer active:scale-[0.99] transition-transform"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -324,7 +396,10 @@ export const BalancesTab: React.FC<Props> = ({
                   </div>
                 )}
 
-                <div className="pt-2 border-t border-[var(--border-soft)] flex items-center justify-between gap-1.5 flex-wrap">
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="pt-2 border-t border-[var(--border-soft)] flex items-center justify-between gap-1.5 flex-wrap"
+                >
                   {isDeepSeek ? (
                     <div className="flex items-center gap-1.5">
                       <button
@@ -368,13 +443,6 @@ export const BalancesTab: React.FC<Props> = ({
 
                   <div className="flex items-center gap-1">
                     <button
-                      onClick={() => openEditForm(acc)}
-                      className="p-1.5 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent)]"
-                      title="编辑余额池"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
                       onClick={() => openAccountAction(acc, 'logs')}
                       className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-medium flex items-center gap-1 whitespace-nowrap"
                     >
@@ -394,6 +462,7 @@ export const BalancesTab: React.FC<Props> = ({
             );
           })}
         </div>
+        )}
       </SmartScroll>
 
       {/* Account Operation Bottom Sheet (Recharge / Calibrate / Logs / DeepSeek Key) */}
@@ -600,6 +669,45 @@ export const BalancesTab: React.FC<Props> = ({
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-4 pr-0.5">
+              {/* Recommended Balance Templates (shown when creating new!) */}
+              {!editingAccount && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    推荐快捷添加（点击自动填充）
+                  </div>
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {BALANCE_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.name}
+                        type="button"
+                        onClick={() => {
+                          setFormName(tpl.name);
+                          setFormCurrency(tpl.currency);
+                          setFormColor(tpl.color);
+                          setFormIcon(tpl.icon);
+                          setFormPinned(Boolean(tpl.pinnedTopLevel));
+                          setFormProvider(tpl.provider || 'standard');
+                        }}
+                        className="flex items-center gap-2 px-2.5 py-2 rounded-2xl bg-[var(--bg-subtle)]/80 hover:bg-[var(--bg-subtle)] shrink-0 active:scale-95 transition-transform"
+                      >
+                        <div
+                          className="w-7 h-7 rounded-xl flex items-center justify-center text-white shrink-0"
+                          style={{ backgroundColor: tpl.color }}
+                        >
+                          <DynamicIcon name={tpl.icon} className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="text-left">
+                          <div className="text-xs font-bold leading-tight">{tpl.name}</div>
+                          <div className="text-[10px] text-[var(--text-secondary)]">
+                            {tpl.currency} · {tpl.provider === 'deepseek_api' ? 'API 同步' : '储值'}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center gap-2.5">
                 <div
                   className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0"
