@@ -5,6 +5,7 @@ import {
   ReleaseCheckResult,
   triggerInAppApkUpgrade,
 } from '../utils/updater';
+import { useBackClose } from '../utils/backStack';
 
 interface Props {
   release: ReleaseCheckResult | null;
@@ -13,11 +14,12 @@ interface Props {
 
 export const UpdateModal: React.FC<Props> = ({ release, onClose }) => {
   const [progress, setProgress] = useState<NativeUpdateEvent | null>(null);
-
-  if (!release || !release.hasUpdate) return null;
-
   const isBusy =
     progress?.state === 'connecting' || progress?.state === 'downloading';
+
+  useBackClose(Boolean(release && release.hasUpdate && !isBusy), onClose);
+
+  if (!release || !release.hasUpdate) return null;
 
   const handleStartUpgrade = () => {
     setProgress({
@@ -35,8 +37,16 @@ export const UpdateModal: React.FC<Props> = ({ release, onClose }) => {
   const formatMB = (bytes: number) => (bytes / (1024 * 1024)).toFixed(2);
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-5 backdrop-blur-[2px]">
-      <div className="w-full max-w-sm rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 shadow-2xl space-y-4">
+    <div
+      onClick={() => {
+        if (!isBusy) onClose();
+      }}
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-5 backdrop-blur-[2px]"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 shadow-2xl space-y-4"
+      >
         <div className="flex items-start justify-between">
           <div>
             <span className="inline-block px-2.5 py-0.5 rounded-full bg-[var(--accent)]/12 text-[var(--accent)] text-[11px] font-bold mb-1">

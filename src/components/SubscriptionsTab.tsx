@@ -37,6 +37,7 @@ import {
   getMonthlyEquivalentCNY,
   getNextBillingInfo,
 } from '../utils/dateAndMoney';
+import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 
 interface Props {
@@ -61,6 +62,9 @@ export const SubscriptionsTab: React.FC<Props> = ({
   const [editingSub, setEditingSub] = useState<SubscriptionItem | null>(null);
   const [isRateModalOpen, setIsRateModalOpen] = useState(false);
   const [refreshingRates, setRefreshingRates] = useState(false);
+
+  useBackClose(isModalOpen, () => setIsModalOpen(false));
+  useBackClose(isRateModalOpen, () => setIsRateModalOpen(false));
 
   // Modal form state
   const [name, setName] = useState('');
@@ -514,8 +518,14 @@ export const SubscriptionsTab: React.FC<Props> = ({
 
       {/* Add / Edit Subscription Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div
+          onClick={() => setIsModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">{editingSub ? '编辑订阅项' : '新增固定扣费 / 订阅'}</h3>
               <div className="flex items-center gap-1.5">
@@ -731,8 +741,14 @@ export const SubscriptionsTab: React.FC<Props> = ({
 
       {/* Multi-Currency Exchange Rate Modal */}
       {isRateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-sm rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 space-y-4 shadow-2xl">
+        <div
+          onClick={() => setIsRateModalOpen(false)}
+          className="fixed inset-0 z-[56] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 space-y-4 shadow-2xl"
+          >
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-bold">外币汇率设置</h3>

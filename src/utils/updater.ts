@@ -1,5 +1,5 @@
 export const GITHUB_REPO = 'Mr-QT/zhouyueji';
-export const FALLBACK_VERSION = '1.1.0';
+export const FALLBACK_VERSION = '1.2.0';
 
 export interface NativeUpdateEvent {
   state: 'connecting' | 'downloading' | 'downloaded' | 'permission_required' | 'installer_launched' | 'error';

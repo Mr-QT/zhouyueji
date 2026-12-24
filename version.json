@@ -1,7 +1,7 @@
 {
-  "version": "1.1.0",
-  "versionCode": 2,
-  "apkUrl": "https://github.com/Mr-QT/zhouyueji/releases/download/v1.1.0/zhouyueji-v1.1.0.apk",
-  "notes": "1. 新增 GitHub 应用内一键检查更新与无损覆盖升级\n2. 内置国内多线路高速下载自动回退切换\n3. 优化每周预算、每月订阅卡片与深色模式细节",
-  "publishedAt": "2026-12-24"
+    "version":  "1.2.0",
+    "versionCode":  3,
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.2.0/zhouyueji-v1.2.0.apk",
+    "notes":  "1. 优化安卓侧滑返回/返回键逻辑：每个弹窗与子界面返回时仅关闭当前层，不再直接退回桌面\n2. 支持所有弹窗点击空白遮罩处快速收起\n3. 在主界面增加「再滑一次返回手机桌面」防误触保护",
+    "publishedAt":  "2026-12-24"
 }

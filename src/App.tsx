@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { CalendarDays, Repeat, PieChart, Settings, Plus } from 'lucide-react';
@@ -28,6 +28,13 @@ import { TransactionModal } from './components/TransactionModal';
 import { SearchModal } from './components/SearchModal';
 import { UpdateModal } from './components/UpdateModal';
 import { checkAppUpdate, ReleaseCheckResult } from './utils/updater';
+import { popTopBackHandler } from './utils/backStack';
+
+declare global {
+  interface Window {
+    __handleAndroidBack?: () => 'handled' | 'exit';
+  }
+}
 
 type ActiveTab = 'weekly' | 'subscriptions' | 'analytics' | 'settings';
 
@@ -44,6 +51,35 @@ export const App: React.FC = () => {
   const [latestRelease, setLatestRelease] = useState<ReleaseCheckResult | null>(null);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const lastRootBackTimeRef = useRef<number>(0);
+  const activeTabRef = useRef<ActiveTab>(activeTab);
+  activeTabRef.current = activeTab;
+
+  // Global Android Back Button / Edge-Swipe Back Router
+  useEffect(() => {
+    window.__handleAndroidBack = () => {
+      // 1. Close topmost open modal / bottom sheet / sub-screen ONLY
+      if (popTopBackHandler()) {
+        return 'handled';
+      }
+      // 2. If on any secondary tab, go back to main Weekly Home tab
+      if (activeTabRef.current !== 'weekly') {
+        setActiveTab('weekly');
+        return 'handled';
+      }
+      // 3. On root Weekly Home tab: require double-back within 2s to exit to phone home screen
+      const now = Date.now();
+      if (now - lastRootBackTimeRef.current < 2000) {
+        return 'exit';
+      }
+      lastRootBackTimeRef.current = now;
+      setToast('再滑一次返回手机桌面');
+      return 'handled';
+    };
+    return () => {
+      delete window.__handleAndroidBack;
+    };
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);

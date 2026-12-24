@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Trash2, Calendar, Tag, CreditCard, FileText } from 'lucide-react';
 import { Category, PaymentMethod, Transaction, TransactionType } from '../types';
 import { formatDateYMD } from '../utils/dateAndMoney';
+import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 
 interface Props {
@@ -31,6 +32,7 @@ export const TransactionModal: React.FC<Props> = ({
   const [paymentMethodId, setPaymentMethodId] = useState<string>('pm_wechat');
 
   const filteredCats = categories.filter((c) => c.type === type);
+  useBackClose(isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -112,8 +114,14 @@ export const TransactionModal: React.FC<Props> = ({
   const selectedCat = categories.find((c) => c.id === categoryId) || filteredCats[0];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fadeIn">
-      <div className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] shadow-2xl border-t border-[var(--border-soft)] flex flex-col max-h-[92vh]">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[55] flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fadeIn"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] shadow-2xl border-t border-[var(--border-soft)] flex flex-col max-h-[92vh]"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
           <div className="flex rounded-full bg-[var(--bg-subtle)] p-1">

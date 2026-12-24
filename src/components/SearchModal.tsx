@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { X, Search, Filter } from 'lucide-react';
 import { AppData, Transaction } from '../types';
 import { formatMoney } from '../utils/dateAndMoney';
+import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 
 interface Props {
@@ -16,6 +17,7 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
   const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income'>('all');
   const [catFilter, setCatFilter] = useState<string>('all');
   const [pmFilter, setPmFilter] = useState<string>('all');
+  useBackClose(isOpen, onClose);
 
   const catMap = useMemo(() => {
     const m = new Map(data.categories.map((c) => [c.id, c]));
@@ -158,7 +160,6 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
               <button
                 key={tx.id}
                 onClick={() => {
-                  onClose();
                   onEditTx(tx);
                 }}
                 className="w-full p-3.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] flex items-center justify-between text-left"

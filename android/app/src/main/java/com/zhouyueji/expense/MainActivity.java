@@ -9,6 +9,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -43,6 +44,26 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().addJavascriptInterface(new NativeUpdaterBridge(), "ZhouYueJiNative");
         }
+
+        // Intercept system back button / edge-swipe back gesture and delegate to React layer stack
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() == null || getBridge().getWebView() == null) {
+                    moveTaskToBack(true);
+                    return;
+                }
+                WebView wv = getBridge().getWebView();
+                wv.evaluateJavascript(
+                    "(function(){ return (window.__handleAndroidBack ? window.__handleAndroidBack() : 'exit'); })()",
+                    result -> {
+                        if (result == null || "\"exit\"".equals(result) || "null".equals(result)) {
+                            moveTaskToBack(true);
+                        }
+                    }
+                );
+            }
+        });
     }
 
     @Override
@@ -151,9 +172,9 @@ public class MainActivity extends BridgeActivity {
         public String getVersionName() {
             try {
                 PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pInfo.versionName != null ? pInfo.versionName : "1.1.0";
+                return pInfo.versionName != null ? pInfo.versionName : "1.2.0";
             } catch (Exception e) {
-                return "1.1.0";
+                return "1.2.0";
             }
         }
 
@@ -188,7 +209,6 @@ public class MainActivity extends BridgeActivity {
                                 if (r == -1) break;
                                 hRead += r;
                             }
-                            // Verify ZIP / APK magic header PK\x03\x04
                             if (hRead < 4 || header[0] != 0x50 || header[1] != 0x4B || header[2] != 0x03 || header[3] != 0x04) {
                                 throw new Exception(nodeLabel + " 未返回有效安装包");
                             }

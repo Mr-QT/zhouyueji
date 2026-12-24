@@ -31,6 +31,7 @@ import {
   validateAndNormalizeBackup,
 } from '../utils/dateAndMoney';
 import { GITHUB_REPO, getCurrentAppVersion, ReleaseCheckResult } from '../utils/updater';
+import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 
 interface Props {
@@ -99,6 +100,9 @@ export const SettingsTab: React.FC<Props> = ({
   const [newPmName, setNewPmName] = useState('');
   const [newPmColor, setNewPmColor] = useState(MORANDI_PALETTE[6]);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  useBackClose(activeSheet !== 'none', () => setActiveSheet('none'));
+  useBackClose(confirmReset, () => setConfirmReset(false));
 
   const openBudgetSheet = () => {
     setWeeklyTotalStr(String(data.budgets.weeklyTotal || ''));
@@ -387,8 +391,14 @@ export const SettingsTab: React.FC<Props> = ({
 
       {/* Budget Settings Bottom Sheet */}
       {activeSheet === 'budget' && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[88vh] flex flex-col">
+        <div
+          onClick={() => setActiveSheet('none')}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[88vh] flex flex-col"
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">周预算 / 分类周预算 / 月预算</h3>
               <button
@@ -474,8 +484,14 @@ export const SettingsTab: React.FC<Props> = ({
 
       {/* Categories Management Sheet */}
       {activeSheet === 'categories' && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[88vh] flex flex-col">
+        <div
+          onClick={() => setActiveSheet('none')}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[88vh] flex flex-col"
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">收支分类管理</h3>
               <button
@@ -591,8 +607,14 @@ export const SettingsTab: React.FC<Props> = ({
 
       {/* Payment Methods Sheet */}
       {activeSheet === 'payments' && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[80vh] flex flex-col">
+        <div
+          onClick={() => setActiveSheet('none')}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[80vh] flex flex-col"
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">支付方式 / 扣费卡标签</h3>
               <button
