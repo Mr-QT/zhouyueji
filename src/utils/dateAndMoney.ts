@@ -150,8 +150,12 @@ export function clampBillingDay(year: number, month1Based: number, billingDay: n
 }
 
 export function isBillingMonth(sub: SubscriptionItem, targetYM: string): boolean {
-  const [sy, sm] = (sub.startMonth || targetYM).split('-').map(Number);
   const [ty, tm] = targetYM.split('-').map(Number);
+  if (sub.cycle === 'yearly' && sub.billingMonth) {
+    return tm === sub.billingMonth;
+  }
+  const baseYM = sub.startDate ? sub.startDate.slice(0, 7) : sub.startMonth || targetYM;
+  const [sy, sm] = baseYM.split('-').map(Number);
   const diffMonths = (ty - sy) * 12 + (tm - sm);
   if (diffMonths < 0) return false;
   if (sub.cycle === 'monthly') return true;
@@ -161,11 +165,16 @@ export function isBillingMonth(sub: SubscriptionItem, targetYM: string): boolean
 
 export function getNextBillingInfo(sub: SubscriptionItem, today: Date = new Date()): { nextDateStr: string; daysLeft: number } {
   const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const effectiveDay =
+    sub.cycle === 'quarterly' && sub.startDate
+      ? Number(sub.startDate.slice(8, 10)) || sub.billingDay
+      : sub.billingDay;
+
   for (let offset = 0; offset <= 24; offset++) {
     const d = new Date(todayMidnight.getFullYear(), todayMidnight.getMonth() + offset, 1);
     const ym = formatMonthYM(d);
     if (!isBillingMonth(sub, ym)) continue;
-    const day = clampBillingDay(d.getFullYear(), d.getMonth() + 1, sub.billingDay);
+    const day = clampBillingDay(d.getFullYear(), d.getMonth() + 1, effectiveDay);
     const candidate = new Date(d.getFullYear(), d.getMonth(), day);
     if (candidate.getTime() >= todayMidnight.getTime()) {
       const daysLeft = Math.round((candidate.getTime() - todayMidnight.getTime()) / 86400000);

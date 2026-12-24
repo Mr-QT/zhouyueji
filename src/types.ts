@@ -89,7 +89,9 @@ export interface SubscriptionItem {
   currency: CurrencyCode;
   cycle: BillingCycle;
   billingDay: number;
+  billingMonth?: number;
   startMonth: string;
+  startDate?: string;
   paymentMethodId?: string;
   categoryId: string;
   status: SubscriptionStatus;

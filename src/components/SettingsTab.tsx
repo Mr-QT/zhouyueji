@@ -44,7 +44,7 @@ interface Props {
   onUpdateCategories: (cats: Category[]) => void;
   onUpdatePaymentMethods: (pms: PaymentMethod[]) => void;
   onImportBackup: (next: AppData) => void;
-  onLoadDemoData: () => void;
+  onResetFactory: () => void;
   onClearAllRecords: () => void;
   onRequestConfirm: (cfg: ConfirmState) => void;
   onShowToast: (msg: string) => void;
@@ -62,7 +62,7 @@ export const SettingsModal: React.FC<Props> = ({
   onUpdateCategories,
   onUpdatePaymentMethods,
   onImportBackup,
-  onLoadDemoData,
+  onResetFactory,
   onClearAllRecords,
   onRequestConfirm,
   onShowToast,
@@ -328,24 +328,34 @@ export const SettingsModal: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Demo Data & Clean Reset */}
+        {/* Factory Reset & Clean Records */}
         <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs space-y-3">
-          <div className="text-xs font-bold text-[var(--text-secondary)]">数据辅助工具</div>
+          <div className="text-xs font-bold text-[var(--text-secondary)]">数据与重置</div>
           <div className="grid grid-cols-2 gap-2.5">
             <button
-              onClick={onLoadDemoData}
+              onClick={() =>
+                onRequestConfirm({
+                  title: '确认恢复初始设置？',
+                  message:
+                    '将恢复为最新版本的全新初始状态：清空全部记录与余额，并重置预算、分类、支付渠道、汇率与主题，此操作不可撤销（建议先导出 JSON 备份）。',
+                  confirmText: '确认恢复',
+                  variant: 'danger',
+                  onConfirm: onResetFactory,
+                })
+              }
               className="py-2.5 px-3 rounded-2xl bg-[var(--bg-subtle)] text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               <Sparkles className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-              <span>载入示例数据</span>
+              <span>恢复初始设置</span>
             </button>
 
             <button
               onClick={() =>
                 onRequestConfirm({
                   title: '确认清空全部记录？',
-                  message: '将清空所有历史账单、自动扣费、存款打卡与余额账户金额，操作不可撤销（建议先导出 JSON 备份）。',
+                  message: '仅清空历史账单、自动扣费、存款打卡与余额金额，保留你的自定义分类与设置。',
                   confirmText: '确认清空',
+                  variant: 'danger',
                   onConfirm: onClearAllRecords,
                 })
               }

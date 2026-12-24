@@ -20,6 +20,7 @@ import {
   applyAutoSubscriptionBilling,
   buildSampleDemoData,
   convertToCNY,
+  createInitialAppData,
   deductBalanceForTx,
   formatDateYMD,
   formatMonthYM,
@@ -679,6 +680,16 @@ export const App: React.FC = () => {
     showToast('已载入示例账单、校园卡余额与云服务器订阅');
   };
 
+  const handleResetFactory = () => {
+    const fresh = createInitialAppData();
+    setData(fresh);
+    setWeekAnchor(new Date());
+    setActiveTab('weekly');
+    setIsSettingsOpen(false);
+    syncSavingsReminderToNative(fresh.savings.reminder, fresh.savings.monthlyGoal);
+    showToast('已恢复为最新初始设置');
+  };
+
   const handleClearAll = () => {
     setData((prev) => ({
       ...prev,
@@ -923,7 +934,7 @@ export const App: React.FC = () => {
         onUpdateCategories={handleUpdateCategories}
         onUpdatePaymentMethods={handleUpdatePaymentMethods}
         onImportBackup={(restored) => setData(applyAutoSubscriptionBilling(restored))}
-        onLoadDemoData={handleLoadDemo}
+        onResetFactory={handleResetFactory}
         onClearAllRecords={handleClearAll}
         onRequestConfirm={setConfirmState}
         onShowToast={showToast}
