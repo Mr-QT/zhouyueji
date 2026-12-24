@@ -33,6 +33,7 @@ import { GITHUB_REPO, getCurrentAppVersion, ReleaseCheckResult } from '../utils/
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 import { ConfirmState } from './ConfirmDialog';
+import { SmartScroll } from './SmartScroll';
 
 interface Props {
   isOpen: boolean;
@@ -170,7 +171,7 @@ export const SettingsModal: React.FC<Props> = ({
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 pb-10 space-y-4 max-w-md mx-auto w-full">
+      <SmartScroll className="flex-1 max-w-md mx-auto w-full" innerClassName="p-4 pb-6 space-y-4">
         {/* In-App Version & GitHub Cloud Update Card */}
         <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -355,7 +356,7 @@ export const SettingsModal: React.FC<Props> = ({
             </button>
           </div>
         </div>
-      </div>
+      </SmartScroll>
 
       {/* Categories Management Sheet (Fixed Image 2 Right-Edge Clipping + 63 Grid Icons!) */}
       {activeSheet === 'categories' && (

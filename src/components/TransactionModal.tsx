@@ -110,21 +110,35 @@ export const TransactionModal: React.FC<Props> = ({
     triggerKeyHaptic();
     const val = parseFloat(amountStr);
     if (isNaN(val) || val <= 0) return;
-    onSave(
-      {
-        type,
-        amount: Number(val.toFixed(2)),
-        categoryId,
-        date,
-        note: note.trim(),
-        paymentMethodId: paymentMethodId || undefined,
-        subscriptionId: editingTx?.subscriptionId,
-        billingPeriodKey: editingTx?.billingPeriodKey,
-        originalAmount: editingTx?.originalAmount,
-        originalCurrency: editingTx?.originalCurrency,
-      },
-      editingTx?.id
-    );
+    const payload: Omit<Transaction, 'id' | 'createdAt'> = {
+      type,
+      amount: Number(val.toFixed(2)),
+      categoryId,
+      date,
+      note: note.trim(),
+      paymentMethodId: paymentMethodId || undefined,
+      subscriptionId: editingTx?.subscriptionId,
+      billingPeriodKey: editingTx?.billingPeriodKey,
+      originalAmount: editingTx?.originalAmount,
+      originalCurrency: editingTx?.originalCurrency,
+    };
+
+    if (editingTx && onRequestConfirm) {
+      const targetId = editingTx.id;
+      onRequestConfirm({
+        title: '确认修改该笔账单？',
+        message: `将更新为 ¥${payload.amount}（关联余额池如有变动将自动同步修正）。`,
+        confirmText: '确认修改',
+        variant: 'primary',
+        onConfirm: () => {
+          onSave(payload, targetId);
+          onClose();
+        },
+      });
+      return;
+    }
+
+    onSave(payload, editingTx?.id);
     onClose();
   };
 

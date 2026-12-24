@@ -8,6 +8,7 @@ import {
 } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
+import { SmartScroll } from './SmartScroll';
 
 interface Props {
   isOpen: boolean;
@@ -147,7 +148,7 @@ export const DailyAllowanceModal: React.FC<Props> = ({
         </div>
 
         {/* Category Per-Day Allowance List */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-2.5 pr-0.5">
+        <SmartScroll className="flex-1" innerClassName="space-y-2.5 pr-0.5">
           {categoryBreakdown.map(({ cat, limit, spent, rem, perDay, over, pct }) => (
             <div
               key={cat.id}
@@ -201,7 +202,7 @@ export const DailyAllowanceModal: React.FC<Props> = ({
               </div>
             </div>
           ))}
-        </div>
+        </SmartScroll>
       </div>
     </div>
   );

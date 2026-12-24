@@ -842,6 +842,7 @@ export const App: React.FC = () => {
         budgets={data.budgets}
         categories={data.categories}
         onSaveBudgets={handleUpdateBudgets}
+        onRequestConfirm={setConfirmState}
         onShowToast={showToast}
       />
 

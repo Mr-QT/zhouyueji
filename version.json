@@ -1,9 +1,9 @@
 {
-    "version":  "1.6.2",
+    "version":  "1.6.3",
     "versionCode":  6,
     "minNativeCode":  6,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.2/web-bundle-v1.6.2.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.2/zhouyueji-v1.6.2.apk",
-    "notes":  "1. 紧急修复二级弹窗/编辑/新增界面无法点击和滑动的问题（移除主容器 pointer-events-none 与遮罩 touch-none 阻断，保留固定顶底栏与局部滚动隔离）；2. 全面替换系统原生下拉框，升级为统一圆角底部选择器（覆盖搜索筛选分类/收支/渠道、币种选择、存钱提醒周几选择），带图标配色与选中态。",
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.3/web-bundle-v1.6.3.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.3/zhouyueji-v1.6.3.apk",
+    "notes":  "1. 全应用引入按需自适应滚动（SmartScroll）：一眼看全的页面（如首页、空状态自动扣费页、存钱小金库等）完全锁定不晃动，内容增多超出屏幕时自动开启平滑滚动；首页默认仅展示最新 3 笔记账（新记从上到下替换），超出时可点「查看全部」；2. 全应用所有修改/编辑操作均新增二次确认弹窗（修改账单、编辑余额池、校准余额、修改订阅、微调汇率、修改预算、修改存钱目标与提醒）。",
     "publishedAt":  "2026-12-25"
 }

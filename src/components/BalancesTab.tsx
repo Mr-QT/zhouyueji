@@ -19,6 +19,7 @@ import { DynamicIcon } from './DynamicIcon';
 import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
 import { ConfirmState } from './ConfirmDialog';
 import { CustomSelect } from './CustomSelect';
+import { SmartScroll } from './SmartScroll';
 
 interface Props {
   data: AppData;
@@ -126,20 +127,31 @@ export const BalancesTab: React.FC<Props> = ({
     const safeBal = isNaN(balVal) ? 0 : Number(balVal.toFixed(2));
 
     if (editingAccount) {
-      onUpdateBalanceAccount(editingAccount.id, {
-        name: formName.trim(),
-        icon: formIcon,
-        color: formColor,
-        currency: formCurrency,
-        balance: safeBal,
-        pinnedTopLevel: formPinned,
-        provider: editingAccount.provider,
-        apiKey: editingAccount.apiKey,
-        grantedBalance: editingAccount.grantedBalance,
-        toppedUpBalance: editingAccount.toppedUpBalance,
-        lastSyncedBalance: editingAccount.lastSyncedBalance,
-        lastSyncTime: editingAccount.lastSyncTime,
+      const targetAcc = editingAccount;
+      onRequestConfirm({
+        title: `确认修改「${formName.trim()}」？`,
+        message: '将更新该余额池的名称、余额、币种及外观设置。',
+        confirmText: '确认修改',
+        variant: 'primary',
+        onConfirm: () => {
+          onUpdateBalanceAccount(targetAcc.id, {
+            name: formName.trim(),
+            icon: formIcon,
+            color: formColor,
+            currency: formCurrency,
+            balance: safeBal,
+            pinnedTopLevel: formPinned,
+            provider: targetAcc.provider,
+            apiKey: targetAcc.apiKey,
+            grantedBalance: targetAcc.grantedBalance,
+            toppedUpBalance: targetAcc.toppedUpBalance,
+            lastSyncedBalance: targetAcc.lastSyncedBalance,
+            lastSyncTime: targetAcc.lastSyncTime,
+          });
+          setIsFormModalOpen(false);
+        },
       });
+      return;
     } else {
       onAddBalanceAccount({
         name: formName.trim(),
@@ -167,8 +179,19 @@ export const BalancesTab: React.FC<Props> = ({
     if (!liveActive) return;
     const val = parseFloat(amountStr);
     if (isNaN(val)) return;
-    onCalibrateBalance(liveActive.id, Number(val.toFixed(2)));
-    setActiveAccount(null);
+    const accId = liveActive.id;
+    const accName = liveActive.name;
+    const nextVal = Number(val.toFixed(2));
+    onRequestConfirm({
+      title: `确认校准「${accName}」余额？`,
+      message: `余额将直接调整为 ${formatMoney(nextVal, liveActive.currency)}，并记入变动流水。`,
+      confirmText: '确认校准',
+      variant: 'primary',
+      onConfirm: () => {
+        onCalibrateBalance(accId, nextVal);
+        setActiveAccount(null);
+      },
+    });
   };
 
   const handleRequestDeleteAccount = (acc: BalanceAccount) => {
@@ -200,8 +223,8 @@ export const BalancesTab: React.FC<Props> = ({
         </button>
       </div>
 
-      {/* Independent Scrollable Content Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 pb-6 space-y-4">
+      {/* SmartScroll Content Area */}
+      <SmartScroll className="flex-1 px-4" innerClassName="pb-3 space-y-3.5">
         {/* Hero Total Balance Card */}
         <div className="rounded-3xl bg-gradient-to-br from-[#3E54AC] to-[#655DBB] text-white p-5 shadow-md space-y-3">
           <div className="flex items-start justify-between gap-2">
@@ -371,7 +394,7 @@ export const BalancesTab: React.FC<Props> = ({
             );
           })}
         </div>
-      </div>
+      </SmartScroll>
 
       {/* Account Operation Bottom Sheet (Recharge / Calibrate / Logs / DeepSeek Key) */}
       {liveActive && (

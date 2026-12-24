@@ -21,6 +21,7 @@ import {
 } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
+import { SmartScroll } from './SmartScroll';
 
 interface Props {
   data: AppData;
@@ -326,8 +327,8 @@ export const AnalyticsTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Independent Scrollable Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 pb-6 space-y-4">
+      {/* SmartScroll Content */}
+      <SmartScroll className="flex-1 px-4" innerClassName="pb-3 space-y-4">
 
       {/* Period Navigator & Actual/Amortized Mode Switcher */}
       <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 shadow-xs space-y-4">
@@ -727,7 +728,7 @@ export const AnalyticsTab: React.FC<Props> = ({
           </div>
         )}
       </div>
-      </div>
+      </SmartScroll>
       {/* Drilldown Expense Details Sheet */}
       {drilldown && (
         <div

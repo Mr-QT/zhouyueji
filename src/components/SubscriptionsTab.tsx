@@ -50,6 +50,7 @@ import { DynamicIcon } from './DynamicIcon';
 import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
 import { ConfirmState } from './ConfirmDialog';
 import { CustomSelect } from './CustomSelect';
+import { SmartScroll } from './SmartScroll';
 
 interface ScrapedCampusData {
   balance?: number | null;
@@ -358,30 +359,44 @@ export const SubscriptionsTab: React.FC<Props> = ({
     if (!name.trim()) return;
     if (billingMode === 'fixed' && val <= 0) return;
 
-    onSaveSubscription(
-      {
-        name: name.trim(),
-        icon,
-        color,
-        billingMode,
-        amount: Number(Math.max(0, val).toFixed(2)),
-        currency: billingMode === 'variable' ? 'CNY' : currency,
-        cycle: billingMode === 'variable' ? 'monthly' : cycle,
-        billingDay: Math.min(31, Math.max(1, Number(billingDay) || 1)),
-        startMonth: startMonth || formatMonthYM(new Date()),
-        paymentMethodId: paymentMethodId || undefined,
-        categoryId: 'exp_subscription',
-        status,
-        note: note.trim(),
-        portalUrl: billingMode === 'variable' && portalUrl.trim() ? portalUrl.trim() : undefined,
-        freeQuota:
-          billingMode === 'variable' && freeQuotaStr !== '' ? Number(freeQuotaStr) : undefined,
-        unitPrice:
-          billingMode === 'variable' && unitPriceStr !== '' ? Number(unitPriceStr) : undefined,
-        unitName: billingMode === 'variable' ? unitName.trim() || '小时' : undefined,
-      },
-      editingSub?.id
-    );
+    const payload: Omit<SubscriptionItem, 'id' | 'createdAt'> = {
+      name: name.trim(),
+      icon,
+      color,
+      billingMode,
+      amount: Number(Math.max(0, val).toFixed(2)),
+      currency: billingMode === 'variable' ? 'CNY' : currency,
+      cycle: billingMode === 'variable' ? 'monthly' : cycle,
+      billingDay: Math.min(31, Math.max(1, Number(billingDay) || 1)),
+      startMonth: startMonth || formatMonthYM(new Date()),
+      paymentMethodId: paymentMethodId || undefined,
+      categoryId: 'exp_subscription',
+      status,
+      note: note.trim(),
+      portalUrl: billingMode === 'variable' && portalUrl.trim() ? portalUrl.trim() : undefined,
+      freeQuota:
+        billingMode === 'variable' && freeQuotaStr !== '' ? Number(freeQuotaStr) : undefined,
+      unitPrice:
+        billingMode === 'variable' && unitPriceStr !== '' ? Number(unitPriceStr) : undefined,
+      unitName: billingMode === 'variable' ? unitName.trim() || '小时' : undefined,
+    };
+
+    if (editingSub) {
+      const targetId = editingSub.id;
+      onRequestConfirm({
+        title: `确认修改「${payload.name}」？`,
+        message: '将保存该周期项目的最新金额、扣费日与扣款渠道设置。',
+        confirmText: '确认修改',
+        variant: 'primary',
+        onConfirm: () => {
+          onSaveSubscription(payload, targetId);
+          setIsModalOpen(false);
+        },
+      });
+      return;
+    }
+
+    onSaveSubscription(payload);
     setIsModalOpen(false);
   };
 
@@ -425,13 +440,21 @@ export const SubscriptionsTab: React.FC<Props> = ({
         nextRates[code] = parsed;
       }
     });
-    onUpdateExchangeRates({
-      ratesToCNY: nextRates,
-      lastUpdated: `${data.exchangeRates.lastUpdated.split(' ')[0]} (含手动微调)`,
-      manualOverrides: overrides,
+    onRequestConfirm({
+      title: '确认保存汇率修改？',
+      message: '保存后所有外币订阅将按新汇率重新折算为人民币。',
+      confirmText: '确认修改',
+      variant: 'primary',
+      onConfirm: () => {
+        onUpdateExchangeRates({
+          ratesToCNY: nextRates,
+          lastUpdated: `${data.exchangeRates.lastUpdated.split(' ')[0]} (含手动微调)`,
+          manualOverrides: overrides,
+        });
+        setIsRateModalOpen(false);
+        onShowToast('汇率微调已保存，外币订阅已重新折算');
+      },
     });
-    setIsRateModalOpen(false);
-    onShowToast('汇率微调已保存，外币订阅已重新折算');
   };
 
   return (
@@ -461,8 +484,8 @@ export const SubscriptionsTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Independent Scrollable Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 pb-6 space-y-4">
+      {/* SmartScroll Body: Zero scroll when empty/fits; auto-scrolls when items grow */}
+      <SmartScroll className="flex-1 px-4" innerClassName="pb-3 space-y-3.5">
 
       {/* Summary Hero Card */}
       <div className="rounded-3xl bg-gradient-to-br from-[#5B6EE1] to-[#7B8CE8] text-white p-5 shadow-md space-y-4">
@@ -853,7 +876,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       )}
 
       {/* DeepSeek API Key Configuration Modal */}
-      </div>
+      </SmartScroll>
       {isDeepSeekModalOpen && (
         <div
           onClick={() => setIsDeepSeekModalOpen(false)}

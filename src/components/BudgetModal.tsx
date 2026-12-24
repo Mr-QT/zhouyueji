@@ -4,6 +4,8 @@ import { BudgetConfig, Category } from '../types';
 import { allocateMealFirstBudgets, formatMoney } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
+import { ConfirmState } from './ConfirmDialog';
+import { SmartScroll } from './SmartScroll';
 
 interface Props {
   isOpen: boolean;
@@ -11,6 +13,7 @@ interface Props {
   budgets: BudgetConfig;
   categories: Category[];
   onSaveBudgets: (next: BudgetConfig) => void;
+  onRequestConfirm?: (cfg: ConfirmState) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -20,6 +23,7 @@ export const BudgetModal: React.FC<Props> = ({
   budgets,
   categories,
   onSaveBudgets,
+  onRequestConfirm,
   onShowToast,
 }) => {
   useBackClose(isOpen, onClose);
@@ -115,13 +119,27 @@ export const BudgetModal: React.FC<Props> = ({
         finalCatWeekly['exp_other'] = autoOtherRemainder;
       }
     }
-    onSaveBudgets({
+    const nextConfig: BudgetConfig = {
       weeklyTotal: weeklyCap,
       monthlyTotal: Math.max(0, Number(parseFloat(monthlyTotalStr) || 0)),
       categoryWeekly: finalCatWeekly,
-    });
-    onClose();
-    onShowToast('预算设置已保存（各分类总和已对齐周总预算）');
+    };
+    const commit = () => {
+      onSaveBudgets(nextConfig);
+      onClose();
+      onShowToast('预算设置已保存（各分类总和已对齐周总预算）');
+    };
+    if (onRequestConfirm) {
+      onRequestConfirm({
+        title: '确认修改预算设置？',
+        message: `周总预算将设为 ¥${weeklyCap}，月总预算将设为 ¥${nextConfig.monthlyTotal}。`,
+        confirmText: '确认修改',
+        variant: 'primary',
+        onConfirm: commit,
+      });
+    } else {
+      commit();
+    }
   };
 
   if (!isOpen) return null;
@@ -198,8 +216,8 @@ export const BudgetModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Category Budget Rows (ONLY this area scrolls!) */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-2 pr-0.5">
+        {/* Category Budget Rows (ONLY this area scrolls when needed!) */}
+        <SmartScroll className="flex-1" innerClassName="space-y-2 pr-0.5">
           {expenseCategories.map((cat) => {
             const isAutoOther = cat.id === 'exp_other';
             const val = isAutoOther ? autoOtherRemainder : catBudgets[cat.id] || 0;
@@ -243,7 +261,7 @@ export const BudgetModal: React.FC<Props> = ({
               </div>
             );
           })}
-        </div>
+        </SmartScroll>
 
         {sumExcludingOther >= weeklyCap && weeklyCap > 0 && (
           <div className="flex items-center gap-1.5 text-[11px] text-amber-600 dark:text-amber-400">

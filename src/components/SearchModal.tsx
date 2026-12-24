@@ -5,6 +5,7 @@ import { formatMoney, getUnifiedChannels } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 import { CustomSelect } from './CustomSelect';
+import { SmartScroll } from './SmartScroll';
 
 interface Props {
   isOpen: boolean;
@@ -163,7 +164,7 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
       </div>
 
       {/* Results List */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 space-y-2">
+      <SmartScroll className="flex-1" innerClassName="p-4 space-y-2">
         {results.length === 0 ? (
           <div className="text-center py-16 text-xs text-[var(--text-secondary)]">
             没有符合筛选条件的账单记录
@@ -214,7 +215,7 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
             );
           })
         )}
-      </div>
+      </SmartScroll>
     </div>
   );
 };

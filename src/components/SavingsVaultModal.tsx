@@ -26,6 +26,7 @@ import {
 import { useBackClose } from '../utils/backStack';
 import { ConfirmState } from './ConfirmDialog';
 import { CustomSelect } from './CustomSelect';
+import { SmartScroll } from './SmartScroll';
 
 interface Props {
   isOpen: boolean;
@@ -208,9 +209,17 @@ export const SavingsVaultModal: React.FC<Props> = ({
       targetTotalAmount: planCalc.totalTarget,
       expectedMonthlyIncome: planCalc.inc,
     };
-    onUpdateSavings(nextSav);
-    syncSavingsReminderToNative(nextSav.reminder, nextSav.monthlyGoal);
-    onShowToast('存钱目标与心愿总金额已保存');
+    onRequestConfirm({
+      title: '确认修改存钱目标？',
+      message: '将保存新的周期定存目标与心愿总金额。',
+      confirmText: '确认修改',
+      variant: 'primary',
+      onConfirm: () => {
+        onUpdateSavings(nextSav);
+        syncSavingsReminderToNative(nextSav.reminder, nextSav.monthlyGoal);
+        onShowToast('存钱目标与心愿总金额已保存');
+      },
+    });
   };
 
   const handleApplyToBudgets = () => {
@@ -228,9 +237,17 @@ export const SavingsVaultModal: React.FC<Props> = ({
       monthlyTotal: planCalc.availableForMonthAllExpenses,
       categoryWeekly: allocateMealFirstBudgets(planCalc.recWeekly, data.categories),
     };
-    onApplyRecommendedBudgets(nextSav, nextBudgets);
-    syncSavingsReminderToNative(nextSav.reminder, nextSav.monthlyGoal);
-    onShowToast(`已保存目标并将周预算设为 ¥${planCalc.recWeekly}（餐饮优先）`);
+    onRequestConfirm({
+      title: '确认修改目标并更新周预算？',
+      message: `将保存存钱目标，并把每周总预算调整为 ¥${planCalc.recWeekly}（按餐饮优先分配）。`,
+      confirmText: '确认修改',
+      variant: 'primary',
+      onConfirm: () => {
+        onApplyRecommendedBudgets(nextSav, nextBudgets);
+        syncSavingsReminderToNative(nextSav.reminder, nextSav.monthlyGoal);
+        onShowToast(`已保存目标并将周预算设为 ¥${planCalc.recWeekly}（餐饮优先）`);
+      },
+    });
   };
 
   const handleSaveReminder = () => {
@@ -247,13 +264,23 @@ export const SavingsVaultModal: React.FC<Props> = ({
       ...data.savings,
       reminder: nextReminder,
     };
-    onUpdateSavings(nextSav);
-    syncSavingsReminderToNative(nextReminder, nextSav.monthlyGoal);
-    onShowToast(
-      remEnabled
-        ? '定时存钱系统通知已开启，后台也能准时提醒'
-        : '已关闭存钱定时提醒'
-    );
+    onRequestConfirm({
+      title: '确认修改存钱提醒设置？',
+      message: remEnabled
+        ? `将按设定时间（${remTime}）开启手机系统定时通知。`
+        : '将关闭存钱定时系统通知。',
+      confirmText: '确认修改',
+      variant: 'primary',
+      onConfirm: () => {
+        onUpdateSavings(nextSav);
+        syncSavingsReminderToNative(nextReminder, nextSav.monthlyGoal);
+        onShowToast(
+          remEnabled
+            ? '定时存钱系统通知已开启，后台也能准时提醒'
+            : '已关闭存钱定时提醒'
+        );
+      },
+    });
   };
 
   const handleTestNotification = () => {
@@ -401,7 +428,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
 
         {/* Tab 1: Deposit Check-in */}
         {subTab === 'deposit' && (
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-3 pr-0.5">
+          <SmartScroll className="flex-1" innerClassName="space-y-3 pr-0.5">
             <div className="p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70 space-y-2.5">
               <div>
                 <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
@@ -512,12 +539,12 @@ export const SavingsVaultModal: React.FC<Props> = ({
                 ))}
               </div>
             )}
-          </div>
+          </SmartScroll>
         )}
 
         {/* Tab 2: Period Goal (Weekly/Monthly) + Grand Target + Reverse Budget */}
         {subTab === 'planner' && (
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-3.5 pr-0.5">
+          <SmartScroll className="flex-1" innerClassName="space-y-3.5 pr-0.5">
             {/* Grand Target Box */}
             <div className="p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70 space-y-2.5">
               <div className="text-xs font-bold flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
@@ -666,12 +693,12 @@ export const SavingsVaultModal: React.FC<Props> = ({
                 仅保存存钱目标（不改现有周预算）
               </button>
             </div>
-          </div>
+          </SmartScroll>
         )}
 
         {/* Tab 3: Scheduled System Notification Reminder */}
         {subTab === 'reminder' && (
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-3.5 pr-0.5">
+          <SmartScroll className="flex-1" innerClassName="space-y-3.5 pr-0.5">
             <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70">
               <div className="min-w-0">
                 <div className="text-xs font-bold">开启手机系统定时通知</div>
@@ -774,7 +801,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
                 <span>立即发送一条测试通知</span>
               </button>
             </div>
-          </div>
+          </SmartScroll>
         )}
       </div>
     </div>
