@@ -48,6 +48,7 @@ import {
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
+import { ConfirmState } from './ConfirmDialog';
 
 interface ScrapedCampusData {
   balance?: number | null;
@@ -67,6 +68,7 @@ interface Props {
   onSaveDeepSeekKeyAndSync: (apiKey: string) => Promise<void>;
   syncingDeepSeek: boolean;
   onUpdateExchangeRates: (cfg: ExchangeRateConfig) => void;
+  onRequestConfirm: (cfg: ConfirmState) => void;
   onOpenSettings: () => void;
   onShowToast: (msg: string) => void;
 }
@@ -81,6 +83,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
   onSaveDeepSeekKeyAndSync,
   syncingDeepSeek,
   onUpdateExchangeRates,
+  onRequestConfirm,
   onOpenSettings,
   onShowToast,
 }) => {
@@ -435,7 +438,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight">每月扣费与 API 用量</h1>
+          <h1 className="text-xl font-bold tracking-tight">自动扣费与用量管理</h1>
           <p className="text-xs text-[var(--text-secondary)] truncate">
             固定订阅 · DeepSeek API · 校园网按量结算
           </p>
@@ -565,7 +568,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       <div className="space-y-2">
         <div className="flex items-center justify-between px-0.5">
           <span className="text-xs font-semibold text-[var(--text-secondary)]">
-            热门模板（日本节点 / 川大校园网 / AI 订阅）
+            热门模板（云服务器 / 川大校园网 / AI 订阅）
           </span>
           <button
             onClick={openRateEditor}
@@ -635,7 +638,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
           </div>
           <div className="text-sm font-semibold">暂无周期扣费项目</div>
           <p className="text-xs text-[var(--text-secondary)]">
-            点击上方「日本节点」「川大校园网」「Gemini Pro」等模板可一键添加。
+            点击上方「海外云服务器」「川大校园网」「Gemini Pro」等模板可一键添加。
           </p>
         </div>
       ) : (
@@ -1030,8 +1033,15 @@ export const SubscriptionsTab: React.FC<Props> = ({
                 {editingSub && (
                   <button
                     onClick={() => {
-                      onDeleteSubscription(editingSub.id);
-                      setIsModalOpen(false);
+                      const subToDel = editingSub;
+                      onRequestConfirm({
+                        title: `确认删除「${subToDel.name}」？`,
+                        message: '删除后将停止后续自动扣费或按量提醒（已产生的历史账单会保留）。',
+                        onConfirm: () => {
+                          onDeleteSubscription(subToDel.id);
+                          setIsModalOpen(false);
+                        },
+                      });
                     }}
                     className="p-2 rounded-full text-rose-500 hover:bg-rose-500/10"
                   >
@@ -1084,7 +1094,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                 placeholder={
                   billingMode === 'variable'
                     ? '名称（如：川大校园网、寝室电费）'
-                    : '订阅名称（如 日本节点、Gemini Pro）'
+                    : '订阅名称（如 海外云服务器、Gemini Pro）'
                 }
                 className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-semibold outline-none"
               />

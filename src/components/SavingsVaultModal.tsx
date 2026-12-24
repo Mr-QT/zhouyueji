@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Send,
   Sparkles,
+  Target,
 } from 'lucide-react';
 import { AppData, BudgetConfig, SavingsConfig, SavingsReminderConfig } from '../types';
 import {
@@ -17,11 +18,13 @@ import {
   formatMoney,
   formatMonthYM,
   getMonthlyEquivalentCNY,
+  getWeekRange,
   syncSavingsReminderToNative,
   triggerKeyHaptic,
   triggerNativeTestNotification,
 } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
+import { ConfirmState } from './ConfirmDialog';
 
 interface Props {
   isOpen: boolean;
@@ -30,6 +33,7 @@ interface Props {
   weeklyUnspentBuffer: number;
   onUpdateSavings: (next: SavingsConfig) => void;
   onApplyRecommendedBudgets: (nextSavings: SavingsConfig, nextBudgets: BudgetConfig) => void;
+  onRequestConfirm: (cfg: ConfirmState) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -50,6 +54,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
   weeklyUnspentBuffer,
   onUpdateSavings,
   onApplyRecommendedBudgets,
+  onRequestConfirm,
   onShowToast,
 }) => {
   useBackClose(isOpen, onClose);
@@ -59,7 +64,16 @@ export const SavingsVaultModal: React.FC<Props> = ({
   const [depositStr, setDepositStr] = useState('');
   const [depositNote, setDepositNote] = useState('');
 
-  const [goalStr, setGoalStr] = useState(String(data.savings.monthlyGoal || 500));
+  // Goal & Planner state
+  const [goalPeriod, setGoalPeriod] = useState<'monthly' | 'weekly'>(
+    data.savings.goalPeriod || 'monthly'
+  );
+  const [monthlyGoalStr, setMonthlyGoalStr] = useState(String(data.savings.monthlyGoal || 500));
+  const [weeklyGoalStr, setWeeklyGoalStr] = useState(String(data.savings.weeklyGoal || 120));
+  const [dreamName, setDreamName] = useState(data.savings.targetDreamName || '买苹果手机');
+  const [targetTotalStr, setTargetTotalStr] = useState(
+    String(data.savings.targetTotalAmount ?? 10000)
+  );
   const [incomeStr, setIncomeStr] = useState(String(data.savings.expectedMonthlyIncome || 2000));
 
   const [remEnabled, setRemEnabled] = useState(data.savings.reminder.enabled);
@@ -73,19 +87,23 @@ export const SavingsVaultModal: React.FC<Props> = ({
   );
 
   const currentYM = formatMonthYM(new Date());
+  const curWeek = useMemo(() => getWeekRange(new Date()), []);
 
-  const { monthSaved, totalSaved } = useMemo(() => {
+  const { monthSaved, weekSaved, totalSaved } = useMemo(() => {
     let m = 0;
+    let w = 0;
     let total = 0;
     for (const r of data.savings.records) {
       total += r.amount;
       if (r.date.startsWith(currentYM)) m += r.amount;
+      if (r.date >= curWeek.startStr && r.date <= curWeek.endStr) w += r.amount;
     }
     return {
       monthSaved: Number(m.toFixed(2)),
+      weekSaved: Number(w.toFixed(2)),
       totalSaved: Number(total.toFixed(2)),
     };
-  }, [data.savings.records, currentYM]);
+  }, [data.savings.records, currentYM, curWeek]);
 
   const fixedMonthlySubs = useMemo(() => {
     const sum = data.subscriptions
@@ -96,25 +114,51 @@ export const SavingsVaultModal: React.FC<Props> = ({
 
   const planCalc = useMemo(() => {
     const inc = Math.max(0, parseFloat(incomeStr) || 0);
-    const goal = Math.max(0, parseFloat(goalStr) || 0);
-    const availableForMonthAllExpenses = Math.max(0, inc - goal);
-    const availableForDaily = Math.max(0, inc - goal - fixedMonthlySubs);
+    const mGoal = Math.max(0, parseFloat(monthlyGoalStr) || 0);
+    const wGoal = Math.max(0, parseFloat(weeklyGoalStr) || 0);
+    const effectiveMonthlyGoal = goalPeriod === 'weekly' ? Math.round(wGoal * 4.33) : mGoal;
+    const totalTarget = Math.max(0, parseFloat(targetTotalStr) || 0);
+    const availableForMonthAllExpenses = Math.max(0, inc - effectiveMonthlyGoal);
+    const availableForDaily = Math.max(0, inc - effectiveMonthlyGoal - fixedMonthlySubs);
     const rawWeekly = availableForDaily / 4.33;
     const recWeekly = rawWeekly >= 20 ? Math.floor(rawWeekly / 5) * 5 : Math.round(rawWeekly);
+    const remainTotal = Math.max(0, totalTarget - totalSaved);
+    const periodsNeeded =
+      goalPeriod === 'weekly'
+        ? wGoal > 0
+          ? Math.ceil(remainTotal / wGoal)
+          : 0
+        : mGoal > 0
+        ? Math.ceil(remainTotal / mGoal)
+        : 0;
     return {
       inc,
-      goal,
+      mGoal,
+      wGoal,
+      totalTarget,
+      effectiveMonthlyGoal,
       availableForMonthAllExpenses: Math.round(availableForMonthAllExpenses),
       availableForDaily: Number(availableForDaily.toFixed(2)),
       recWeekly,
+      periodsNeeded,
     };
-  }, [incomeStr, goalStr, fixedMonthlySubs]);
+  }, [incomeStr, monthlyGoalStr, weeklyGoalStr, goalPeriod, targetTotalStr, fixedMonthlySubs, totalSaved]);
 
   if (!isOpen) return null;
 
-  const goal = data.savings.monthlyGoal;
-  const remainingGoal = Math.max(0, Number((goal - monthSaved).toFixed(2)));
-  const goalPct = goal > 0 ? Math.min(100, (monthSaved / goal) * 100) : 0;
+  const activePeriod = data.savings.goalPeriod || 'monthly';
+  const periodSaved = activePeriod === 'weekly' ? weekSaved : monthSaved;
+  const periodGoal =
+    activePeriod === 'weekly' ? data.savings.weeklyGoal || 120 : data.savings.monthlyGoal;
+  const remainingGoal = Math.max(0, Number((periodGoal - periodSaved).toFixed(2)));
+  const goalPct = periodGoal > 0 ? Math.min(100, (periodSaved / periodGoal) * 100) : 0;
+
+  const totalGoal = data.savings.targetTotalAmount || 0;
+  const totalGoalPct = totalGoal > 0 ? Math.min(100, (totalSaved / totalGoal) * 100) : 0;
+  const estLeftUnits =
+    totalGoal > totalSaved && periodGoal > 0
+      ? Math.ceil((totalGoal - totalSaved) / periodGoal)
+      : 0;
 
   const handleAddDeposit = () => {
     triggerKeyHaptic();
@@ -139,29 +183,43 @@ export const SavingsVaultModal: React.FC<Props> = ({
     onShowToast(`已打卡存入 ${formatMoney(nextRecord.amount)}！`);
   };
 
-  const handleDeleteRecord = (id: string) => {
-    onUpdateSavings({
-      ...data.savings,
-      records: data.savings.records.filter((r) => r.id !== id),
+  const handleDeleteRecord = (id: string, amount: number) => {
+    onRequestConfirm({
+      title: '确认删除存款记录？',
+      message: `删除后累计存款将减少 ${formatMoney(amount)}，此操作不可撤销。`,
+      onConfirm: () => {
+        onUpdateSavings({
+          ...data.savings,
+          records: data.savings.records.filter((r) => r.id !== id),
+        });
+        onShowToast('已删除该笔存款记录');
+      },
     });
-    onShowToast('已移除该笔存款记录');
   };
 
   const handleSaveGoalOnly = () => {
     const nextSav: SavingsConfig = {
       ...data.savings,
-      monthlyGoal: planCalc.goal,
+      goalPeriod,
+      monthlyGoal: planCalc.mGoal,
+      weeklyGoal: planCalc.wGoal,
+      targetDreamName: dreamName.trim() || '心愿存钱目标',
+      targetTotalAmount: planCalc.totalTarget,
       expectedMonthlyIncome: planCalc.inc,
     };
     onUpdateSavings(nextSav);
     syncSavingsReminderToNative(nextSav.reminder, nextSav.monthlyGoal);
-    onShowToast(`已将每月存款目标设为 ${formatMoney(planCalc.goal, 'CNY', false)}`);
+    onShowToast('存钱目标与心愿总金额已保存');
   };
 
   const handleApplyToBudgets = () => {
     const nextSav: SavingsConfig = {
       ...data.savings,
-      monthlyGoal: planCalc.goal,
+      goalPeriod,
+      monthlyGoal: planCalc.mGoal,
+      weeklyGoal: planCalc.wGoal,
+      targetDreamName: dreamName.trim() || '心愿存钱目标',
+      targetTotalAmount: planCalc.totalTarget,
       expectedMonthlyIncome: planCalc.inc,
     };
     const nextBudgets: BudgetConfig = {
@@ -171,9 +229,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
     };
     onApplyRecommendedBudgets(nextSav, nextBudgets);
     syncSavingsReminderToNative(nextSav.reminder, nextSav.monthlyGoal);
-    onShowToast(
-      `已应用！周预算设为 ¥${planCalc.recWeekly}（餐饮优先分配）`
-    );
+    onShowToast(`已保存目标并将周预算设为 ¥${planCalc.recWeekly}（餐饮优先）`);
   };
 
   const handleSaveReminder = () => {
@@ -204,7 +260,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
     if (sentNative) {
       onShowToast('已发送系统通知，请查看手机顶部通知栏');
     } else {
-      onShowToast(`模拟提醒：记得转存本月目标 ¥${data.savings.monthlyGoal} 到小金库哦！`);
+      onShowToast(`模拟提醒：记得转存存款目标 ¥${periodGoal} 到小金库哦！`);
     }
   };
 
@@ -215,9 +271,9 @@ export const SavingsVaultModal: React.FC<Props> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[90vh] flex flex-col"
+        className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[90vh] flex flex-col overscroll-contain"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-9 h-9 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <PiggyBank className="w-5 h-5" />
@@ -225,7 +281,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
             <div className="min-w-0">
               <h3 className="text-base font-bold truncate">存钱小金库</h3>
               <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                先存后花 · 稳扎稳打攒下每一笔钱
+                周期定存目标 · 心愿总金额追踪
               </p>
             </div>
           </div>
@@ -237,36 +293,69 @@ export const SavingsVaultModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Summary Banner */}
-        <div className="rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white p-4 space-y-2.5 shadow-sm shrink-0">
+        {/* Dual Progress Summary Banner: Period Goal + Grand Dream Target */}
+        <div className="rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white p-4 space-y-3 shadow-sm shrink-0">
           <div className="flex items-end justify-between gap-2">
             <div>
-              <div className="text-[11px] text-white/80">本月已存款 / 月目标</div>
+              <div className="text-[11px] text-white/80">
+                {activePeriod === 'weekly' ? '本周已存 / 每周目标' : '本月已存 / 每月目标'}
+              </div>
               <div className="text-2xl font-extrabold mt-0.5">
-                {formatMoney(monthSaved)}
+                {formatMoney(periodSaved)}
                 <span className="text-xs font-normal text-white/80 ml-1">
-                  / {formatMoney(goal, 'CNY', false)}
+                  / {formatMoney(periodGoal, 'CNY', false)}
                 </span>
               </div>
             </div>
             <div className="text-right">
-              <div className="text-[11px] text-white/80">历史累计总存款</div>
+              <div className="text-[11px] text-white/80">历史累计存款</div>
               <div className="text-base font-bold">{formatMoney(totalSaved)}</div>
             </div>
           </div>
-          {goal > 0 && (
+
+          {periodGoal > 0 && (
             <div className="space-y-1">
-              <div className="h-2 w-full rounded-full bg-black/15 overflow-hidden">
+              <div className="h-1.5 w-full rounded-full bg-black/15 overflow-hidden">
                 <div
                   className="h-full rounded-full bg-white transition-all duration-300"
                   style={{ width: `${goalPct}%` }}
                 />
               </div>
               <div className="flex justify-between text-[10px] text-white/85">
-                <span>达成率 {Math.round((monthSaved / goal) * 100)}%</span>
+                <span>本期达成率 {Math.round((periodSaved / periodGoal) * 100)}%</span>
                 <span>
-                  {monthSaved >= goal ? '🎉 本月存款目标已达成！' : `还差 ${formatMoney(remainingGoal)} 达标`}
+                  {periodSaved >= periodGoal ? '🎉 本期已达标' : `还差 ${formatMoney(remainingGoal)}`}
                 </span>
+              </div>
+            </div>
+          )}
+
+          {/* Grand Dream Target Bar (e.g. iPhone ¥10,000) */}
+          {totalGoal > 0 && (
+            <div className="pt-2.5 border-t border-white/15 space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="flex items-center gap-1 font-semibold truncate">
+                  <Target className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{data.savings.targetDreamName || '心愿总目标'}</span>
+                </span>
+                <span className="font-bold shrink-0">
+                  {formatMoney(totalSaved, 'CNY', false)} / {formatMoney(totalGoal, 'CNY', false)} ({totalGoalPct.toFixed(0)}%)
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-black/15 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-amber-300 transition-all duration-300"
+                  style={{ width: `${totalGoalPct}%` }}
+                />
+              </div>
+              <div className="text-[10px] text-white/85">
+                {totalSaved >= totalGoal
+                  ? '🏆 恭喜！已攒够心愿总目标金额！'
+                  : estLeftUnits > 0
+                  ? `按当前${activePeriod === 'weekly' ? '每周' : '每月'}目标，预计还需约 ${estLeftUnits} ${
+                      activePeriod === 'weekly' ? '周' : '个月'
+                    }达成`
+                  : '在「目标与预算」中设置定存计划'}
               </div>
             </div>
           )}
@@ -294,7 +383,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
             }`}
           >
             <Calculator className="w-3.5 h-3.5" />
-            <span>倒推周预算</span>
+            <span>目标与预算</span>
           </button>
           <button
             onClick={() => setSubTab('reminder')}
@@ -309,9 +398,9 @@ export const SavingsVaultModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Tab 1: Deposit Check-in (Full-width unobstructed inputs & button!) */}
+        {/* Tab 1: Deposit Check-in */}
         {subTab === 'deposit' && (
-          <div className="flex-1 overflow-y-auto space-y-3 pr-0.5">
+          <div className="flex-1 overflow-y-auto overscroll-contain space-y-3 pr-0.5">
             <div className="p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70 space-y-2.5">
               <div>
                 <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
@@ -327,7 +416,6 @@ export const SavingsVaultModal: React.FC<Props> = ({
                 />
               </div>
 
-              {/* Quick Fill Chips */}
               <div className="flex flex-wrap gap-1.5">
                 {[100, 200, 500].map((val) => (
                   <button
@@ -348,11 +436,11 @@ export const SavingsVaultModal: React.FC<Props> = ({
                     onClick={() => {
                       triggerKeyHaptic();
                       setDepositStr(String(remainingGoal));
-                      setDepositNote('本月固定存款达标');
+                      setDepositNote(`补齐${activePeriod === 'weekly' ? '本周' : '本月'}存款目标`);
                     }}
                     className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold"
                   >
-                    补齐月目标 ¥{remainingGoal}
+                    补齐本期 ¥{remainingGoal}
                   </button>
                 )}
                 {weeklyUnspentBuffer > 0 && (
@@ -378,7 +466,6 @@ export const SavingsVaultModal: React.FC<Props> = ({
                 className="w-full min-w-0 px-3 py-2 rounded-xl bg-[var(--bg-card)] text-xs outline-none"
               />
 
-              {/* Full-width Unobstructed Confirm Deposit Button */}
               <button
                 type="button"
                 onClick={handleAddDeposit}
@@ -414,7 +501,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
                         +{formatMoney(rec.amount)}
                       </span>
                       <button
-                        onClick={() => handleDeleteRecord(rec.id)}
+                        onClick={() => handleDeleteRecord(rec.id, rec.amount)}
                         className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-rose-500"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -427,59 +514,135 @@ export const SavingsVaultModal: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Tab 2: Reverse Weekly Budget Planner */}
+        {/* Tab 2: Period Goal (Weekly/Monthly) + Grand Target + Reverse Budget */}
         {subTab === 'planner' && (
-          <div className="flex-1 overflow-y-auto space-y-3.5 pr-0.5">
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
-                  每月生活费 / 总收入 (¥)
-                </label>
-                <input
-                  type="number"
-                  value={incomeStr}
-                  onChange={(e) => setIncomeStr(e.target.value)}
-                  className="w-full min-w-0 px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
-                />
+          <div className="flex-1 overflow-y-auto overscroll-contain space-y-3.5 pr-0.5">
+            {/* Grand Target Box */}
+            <div className="p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70 space-y-2.5">
+              <div className="text-xs font-bold flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                <Target className="w-4 h-4 shrink-0" />
+                <span>预期总目标（心愿储蓄）</span>
               </div>
-              <div>
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
-                  每月固定存款目标 (¥)
-                </label>
-                <input
-                  type="number"
-                  value={goalStr}
-                  onChange={(e) => setGoalStr(e.target.value)}
-                  className="w-full min-w-0 px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold text-emerald-600 dark:text-emerald-400 outline-none"
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] text-[var(--text-secondary)] block mb-1">
+                    心愿名称
+                  </label>
+                  <input
+                    type="text"
+                    value={dreamName}
+                    onChange={(e) => setDreamName(e.target.value)}
+                    placeholder="如：买苹果手机"
+                    className="w-full min-w-0 px-3 py-2 rounded-xl bg-[var(--bg-card)] text-xs font-bold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-[var(--text-secondary)] block mb-1">
+                    预期总金额 (¥)
+                  </label>
+                  <input
+                    type="number"
+                    value={targetTotalStr}
+                    onChange={(e) => setTargetTotalStr(e.target.value)}
+                    placeholder="如 10000"
+                    className="w-full min-w-0 px-3 py-2 rounded-xl bg-[var(--bg-card)] text-xs font-extrabold outline-none"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[var(--bg-subtle)]/75 p-4 space-y-2.5 text-xs">
-              <div className="flex items-center gap-1.5 font-bold text-[var(--accent)]">
-                <Sparkles className="w-4 h-4 shrink-0" />
-                <span>「先存后花」智能预算推算</span>
-              </div>
-              <div className="space-y-1.5 text-[var(--text-secondary)]">
-                <div className="flex justify-between">
-                  <span>预计月生活费/收入</span>
-                  <span className="font-semibold text-[var(--text-primary)]">¥{planCalc.inc}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>减去：每月固定存款目标</span>
-                  <span className="font-semibold text-emerald-600">-¥{planCalc.goal}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>减去：生效中每月固定订阅（月均）</span>
-                  <span className="font-semibold text-[var(--accent)]">-¥{fixedMonthlySubs}</span>
-                </div>
-                <div className="pt-2 border-t border-[var(--border-soft)] flex justify-between text-[var(--text-primary)]">
-                  <span className="font-semibold">本月剩余可花日常总额</span>
-                  <span className="font-bold">¥{planCalc.availableForDaily}</span>
-                </div>
+            {/* Period Savings Goal Switcher: Monthly vs Weekly */}
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 rounded-2xl bg-[var(--bg-subtle)] p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setGoalPeriod('monthly')}
+                  className={`py-1.5 rounded-xl font-bold ${
+                    goalPeriod === 'monthly'
+                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-2xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  按每月定存目标
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGoalPeriod('weekly')}
+                  className={`py-1.5 rounded-xl font-bold ${
+                    goalPeriod === 'weekly'
+                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-2xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  按每周定存目标
+                </button>
               </div>
 
-              <div className="mt-2 p-3 rounded-xl bg-[var(--bg-card)] flex items-center justify-between gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                    每月生活费 / 总收入 (¥)
+                  </label>
+                  <input
+                    type="number"
+                    value={incomeStr}
+                    onChange={(e) => setIncomeStr(e.target.value)}
+                    className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
+                  />
+                </div>
+                {goalPeriod === 'monthly' ? (
+                  <div>
+                    <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                      预计每月存款目标 (¥)
+                    </label>
+                    <input
+                      type="number"
+                      value={monthlyGoalStr}
+                      onChange={(e) => setMonthlyGoalStr(e.target.value)}
+                      className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold text-emerald-600 dark:text-emerald-400 outline-none"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                      预计每周存款目标 (¥)
+                    </label>
+                    <input
+                      type="number"
+                      value={weeklyGoalStr}
+                      onChange={(e) => setWeeklyGoalStr(e.target.value)}
+                      className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold text-emerald-600 dark:text-emerald-400 outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[var(--bg-subtle)]/75 p-4 space-y-2 text-xs">
+              <div className="flex items-center gap-1.5 font-bold text-[var(--accent)]">
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span>预算与达成周期推算</span>
+              </div>
+              <div className="space-y-1 text-[var(--text-secondary)]">
+                <div className="flex justify-between">
+                  <span>折合月存款目标</span>
+                  <span className="font-semibold text-emerald-600">¥{planCalc.effectiveMonthlyGoal}/月</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>减去生效中自动扣费（月均）</span>
+                  <span className="font-semibold text-[var(--accent)]">-¥{fixedMonthlySubs}</span>
+                </div>
+                {planCalc.totalTarget > 0 && planCalc.periodsNeeded > 0 && (
+                  <div className="flex justify-between text-[var(--text-primary)]">
+                    <span>达成「{dreamName || '心愿目标'}」预计还需</span>
+                    <span className="font-bold">
+                      约 {planCalc.periodsNeeded} {goalPeriod === 'weekly' ? '周' : '个月'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-1 p-3 rounded-xl bg-[var(--bg-card)] flex items-center justify-between gap-2">
                 <span className="font-bold text-xs">推荐每周日常预算上限</span>
                 <span className="text-lg font-extrabold text-[var(--accent)] shrink-0">
                   ¥{planCalc.recWeekly}
@@ -493,13 +656,13 @@ export const SavingsVaultModal: React.FC<Props> = ({
                 onClick={handleApplyToBudgets}
                 className="w-full py-3 rounded-2xl bg-[var(--accent)] text-white text-xs font-bold shadow-sm"
               >
-                保存目标，并一键设为周预算 (¥{planCalc.recWeekly}/周 · 餐饮优先)
+                保存目标，并一键设为周预算 (¥{planCalc.recWeekly}/周)
               </button>
               <button
                 onClick={handleSaveGoalOnly}
                 className="w-full py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-[var(--text-primary)] text-xs font-semibold"
               >
-                仅保存每月存款目标（不改现有周预算）
+                仅保存存钱目标（不改现有周预算）
               </button>
             </div>
           </div>
@@ -507,7 +670,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
 
         {/* Tab 3: Scheduled System Notification Reminder */}
         {subTab === 'reminder' && (
-          <div className="flex-1 overflow-y-auto space-y-3.5 pr-0.5">
+          <div className="flex-1 overflow-y-auto overscroll-contain space-y-3.5 pr-0.5">
             <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70">
               <div className="min-w-0">
                 <div className="text-xs font-bold">开启手机系统定时通知</div>
@@ -526,32 +689,27 @@ export const SavingsVaultModal: React.FC<Props> = ({
             </div>
 
             <div className="space-y-3">
-              <div>
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1.5">
-                  提醒周期方式
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => setRemMode('monthly')}
-                    className={`py-2 rounded-xl text-xs font-semibold border ${
-                      remMode === 'monthly'
-                        ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
-                        : 'border-[var(--border-soft)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    每月固定日（存月目标）
-                  </button>
-                  <button
-                    onClick={() => setRemMode('weekly')}
-                    className={`py-2 rounded-xl text-xs font-semibold border ${
-                      remMode === 'weekly'
-                        ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
-                        : 'border-[var(--border-soft)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    每周固定日（存周结余）
-                  </button>
-                </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => setRemMode('monthly')}
+                  className={`py-2 rounded-xl text-xs font-semibold border ${
+                    remMode === 'monthly'
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                      : 'border-[var(--border-soft)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  每月固定日提醒
+                </button>
+                <button
+                  onClick={() => setRemMode('weekly')}
+                  className={`py-2 rounded-xl text-xs font-semibold border ${
+                    remMode === 'weekly'
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                      : 'border-[var(--border-soft)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  每周固定日提醒
+                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">

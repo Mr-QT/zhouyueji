@@ -5,6 +5,7 @@ import { formatDateYMD, triggerKeyHaptic } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
+import { ConfirmState } from './ConfirmDialog';
 
 interface Props {
   isOpen: boolean;
@@ -16,6 +17,7 @@ interface Props {
   editingTx: Transaction | null;
   onSave: (tx: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string) => void;
   onDelete?: (id: string) => void;
+  onRequestConfirm?: (cfg: ConfirmState) => void;
 }
 
 export const TransactionModal: React.FC<Props> = ({
@@ -28,6 +30,7 @@ export const TransactionModal: React.FC<Props> = ({
   editingTx,
   onSave,
   onDelete,
+  onRequestConfirm,
 }) => {
   const [type, setType] = useState<TransactionType>('expense');
   const [amountStr, setAmountStr] = useState<string>('');
@@ -170,8 +173,20 @@ export const TransactionModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onDelete(editingTx.id);
-                  onClose();
+                  const txId = editingTx.id;
+                  const doDel = () => {
+                    onDelete(txId);
+                    onClose();
+                  };
+                  if (onRequestConfirm) {
+                    onRequestConfirm({
+                      title: '确认删除该笔账单？',
+                      message: `将删除金额 ¥${editingTx.amount} 的记录（若扣减了余额池将自动退回）。`,
+                      onConfirm: doDel,
+                    });
+                  } else {
+                    doDel();
+                  }
                 }}
                 className="p-2 rounded-full text-rose-500 hover:bg-rose-500/10"
                 title="删除此笔"

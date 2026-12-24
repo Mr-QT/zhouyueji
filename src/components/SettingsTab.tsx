@@ -32,6 +32,7 @@ import {
 import { GITHUB_REPO, getCurrentAppVersion, ReleaseCheckResult } from '../utils/updater';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
+import { ConfirmState } from './ConfirmDialog';
 
 interface Props {
   isOpen: boolean;
@@ -44,6 +45,7 @@ interface Props {
   onImportBackup: (next: AppData) => void;
   onLoadDemoData: () => void;
   onClearAllRecords: () => void;
+  onRequestConfirm: (cfg: ConfirmState) => void;
   onShowToast: (msg: string) => void;
   latestRelease?: ReleaseCheckResult | null;
   checkingUpdate?: boolean;
@@ -61,18 +63,17 @@ export const SettingsModal: React.FC<Props> = ({
   onImportBackup,
   onLoadDemoData,
   onClearAllRecords,
+  onRequestConfirm,
   onShowToast,
   latestRelease,
   checkingUpdate,
   onManualCheckUpdate,
 }) => {
   const [activeSheet, setActiveSheet] = useState<'none' | 'categories' | 'payments'>('none');
-  const [confirmReset, setConfirmReset] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useBackClose(isOpen, onClose);
   useBackClose(activeSheet !== 'none', () => setActiveSheet('none'));
-  useBackClose(confirmReset, () => setConfirmReset(false));
 
   // New Category form state
   const [catTabType, setCatTabType] = useState<TransactionType>('expense');
@@ -101,14 +102,20 @@ export const SettingsModal: React.FC<Props> = ({
     onShowToast(`已添加分类「${newCat.name}」`);
   };
 
-  const handleDeleteCategory = (catId: string) => {
+  const handleDeleteCategory = (catId: string, catName: string) => {
     if (catId === 'exp_subscription') {
-      onShowToast('固定订阅专用分类不可删除');
+      onShowToast('自动扣费专用分类不可删除');
       return;
     }
-    const remaining = data.categories.filter((c) => c.id !== catId);
-    onUpdateCategories(remaining);
-    onShowToast('已删除分类');
+    onRequestConfirm({
+      title: `确认删除分类「${catName}」？`,
+      message: '删除后该分类不再出现在新增列表里，历史账单记录仍会保留。',
+      onConfirm: () => {
+        const remaining = data.categories.filter((c) => c.id !== catId);
+        onUpdateCategories(remaining);
+        onShowToast('已删除分类');
+      },
+    });
   };
 
   const handleAddPayment = () => {
@@ -332,25 +339,20 @@ export const SettingsModal: React.FC<Props> = ({
               <span>载入示例数据</span>
             </button>
 
-            {!confirmReset ? (
-              <button
-                onClick={() => setConfirmReset(true)}
-                className="py-2.5 px-3 rounded-2xl bg-rose-500/10 text-rose-500 text-xs font-semibold flex items-center justify-center gap-1.5"
-              >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span>清空全部记录</span>
-              </button>
-            ) : (
-              <button
-                onClick={() => {
-                  onClearAllRecords();
-                  setConfirmReset(false);
-                }}
-                className="py-2.5 px-3 rounded-2xl bg-rose-500 text-white text-xs font-bold"
-              >
-                确认清空记录
-              </button>
-            )}
+            <button
+              onClick={() =>
+                onRequestConfirm({
+                  title: '确认清空全部记录？',
+                  message: '将清空所有历史账单、自动扣费、存款打卡与余额账户金额，操作不可撤销（建议先导出 JSON 备份）。',
+                  confirmText: '确认清空',
+                  onConfirm: onClearAllRecords,
+                })
+              }
+              className="py-2.5 px-3 rounded-2xl bg-rose-500/10 text-rose-500 text-xs font-semibold flex items-center justify-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>清空全部记录</span>
+            </button>
           </div>
         </div>
       </div>
@@ -485,7 +487,7 @@ export const SettingsModal: React.FC<Props> = ({
                     {cat.id !== 'exp_subscription' &&
                       data.categories.filter((x) => x.type === catTabType).length > 2 && (
                         <button
-                          onClick={() => handleDeleteCategory(cat.id)}
+                          onClick={() => handleDeleteCategory(cat.id, cat.name)}
                           className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -512,7 +514,7 @@ export const SettingsModal: React.FC<Props> = ({
               <div>
                 <h3 className="text-base font-bold">常规直付渠道管理</h3>
                 <p className="text-[11px] text-[var(--text-secondary)]">
-                  储值类账户（如校园卡、日本节点）请在「余额」页管理
+                  储值类账户（如校园卡、云服务器）请在「余额」页管理
                 </p>
               </div>
               <button
@@ -569,7 +571,12 @@ export const SettingsModal: React.FC<Props> = ({
                   {data.paymentMethods.length > 1 && (
                     <button
                       onClick={() =>
-                        onUpdatePaymentMethods(data.paymentMethods.filter((x) => x.id !== pm.id))
+                        onRequestConfirm({
+                          title: `确认删除渠道「${pm.name}」？`,
+                          message: '删除后该渠道不再出现在选择列表中，历史账单不受影响。',
+                          onConfirm: () =>
+                            onUpdatePaymentMethods(data.paymentMethods.filter((x) => x.id !== pm.id)),
+                        })
                       }
                       className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/10 shrink-0"
                     >

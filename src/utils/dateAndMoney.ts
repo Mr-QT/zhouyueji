@@ -412,7 +412,11 @@ export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Da
 
 export function createDefaultSavingsConfig(): SavingsConfig {
   return {
+    goalPeriod: 'monthly',
     monthlyGoal: 500,
+    weeklyGoal: 120,
+    targetDreamName: '心愿存钱目标',
+    targetTotalAmount: 10000,
     expectedMonthlyIncome: 2000,
     records: [],
     reminder: {
@@ -496,9 +500,15 @@ export function loadAppData(): AppData {
 
     // Migrate Balance Accounts: ensure all 5 preset balance accounts exist unless user already initialized v3+
     let balAccounts: BalanceAccount[] = Array.isArray(parsed.balanceAccounts)
-      ? parsed.balanceAccounts.map((b) =>
-          b.id === 'bal_campus' ? { ...b, name: b.name.replace('川大校园卡', '校园卡').replace('一卡通', '校园卡'), pinnedTopLevel: true } : b
-        )
+      ? parsed.balanceAccounts.map((b) => {
+          if (b.id === 'bal_campus') {
+            return { ...b, name: b.name.replace('川大校园卡', '校园卡').replace('一卡通', '校园卡'), pinnedTopLevel: true };
+          }
+          if (b.id === 'bal_jp_node' && b.name === '日本节点余额') {
+            return { ...b, name: '云服务器余额', icon: 'Server' };
+          }
+          return b;
+        })
       : [...DEFAULT_BALANCE_ACCOUNTS];
 
     if (!parsed.version || parsed.version < 3) {
@@ -798,8 +808,8 @@ export function buildSampleDemoData(today: Date = new Date()): AppData {
   const subscriptions: SubscriptionItem[] = [
     {
       id: 'sub_jp_node',
-      name: '日本节点 ($6/月)',
-      icon: 'Globe',
+      name: '海外云服务器 ($6/月)',
+      icon: 'Server',
       color: '#6E7FE0',
       billingMode: 'fixed',
       amount: 6,
@@ -810,7 +820,7 @@ export function buildSampleDemoData(today: Date = new Date()): AppData {
       paymentMethodId: 'pm_bal_jp_node',
       categoryId: 'exp_subscription',
       status: 'active',
-      note: '自动从日本节点预充余额扣款',
+      note: '自动从云服务器预充余额扣款',
       createdAt: Date.now() - 86400000 * 15,
     },
     {

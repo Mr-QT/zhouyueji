@@ -1,9 +1,9 @@
 {
-    "version":  "1.5.0",
+    "version":  "1.6.0",
     "versionCode":  6,
     "minNativeCode":  6,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.5.0/web-bundle-v1.5.0.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.5.0/zhouyueji-v1.5.0.apk",
-    "notes":  "1. 新增独立「余额管理」与一级快捷「校园卡」（充值不占周预算，三餐/洗浴热水与日本节点  月扣自动扣减对应余额）\n2. 接入 DeepSeek 开放平台实时余额同步与月度用量自动入账\n3. 升级通用支付渠道选择（Visa/万事达分离、自动继承上次渠道）\n4. 首页极简化 +「各部每日可用额度」二级页 + 餐饮优先分类预算上限联动（原地弹窗不跳设置页）\n5. 接入跟随系统的安卓原生打字触感、修复川大校园网顶栏状态栏遮挡并新增「我的套餐」一键自动抓取\n6. 扩充 63 款分类自定义图标库并全面修复窄屏按钮遮挡问题",
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.0/web-bundle-v1.6.0.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.0/zhouyueji-v1.6.0.apk",
+    "notes":  "1. 锁定二级界面背景滚动：打开任何弹窗/二级页时主界面绝不跟着滑动\n2. 存钱小金库新增「每周/每月定存目标」与「预期心愿总目标（如买苹果手机 ¥10000）」及预计达成周期\n3. 余额管理支持充值标注支付方式、修改账户名称与删除，全软件所有删除动作均接入二次确认弹窗\n4. 统计看板支持点击总支出、日常/扣费拆分、趋势柱子与分类项直接查看具体支出明细\n5. 修复统计看板柱状图日期越界与底部加号压边线问题，全面优化边框留白\n6. 「每月扣费」更名为「自动扣费 / 自动扣费与用量管理」，示例统一改为「云服务器」",
     "publishedAt":  "2026-12-25"
 }

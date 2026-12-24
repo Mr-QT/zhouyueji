@@ -140,18 +140,28 @@ export const WeeklyTab: React.FC<Props> = ({
   const weekLabel = `${week.startStr.slice(5).replace('-', '/')} - ${week.endStr.slice(5).replace('-', '/')}`;
 
   const currentYM = formatMonthYM(new Date());
-  const { monthSaved, totalSaved } = useMemo(() => {
+  const curWeekNow = useMemo(() => getWeekRange(new Date()), []);
+  const { monthSaved, weekSaved, totalSaved } = useMemo(() => {
     let m = 0;
+    let w = 0;
     let tot = 0;
     for (const r of data.savings.records) {
       tot += r.amount;
       if (r.date.startsWith(currentYM)) m += r.amount;
+      if (r.date >= curWeekNow.startStr && r.date <= curWeekNow.endStr) w += r.amount;
     }
-    return { monthSaved: Number(m.toFixed(2)), totalSaved: Number(tot.toFixed(2)) };
-  }, [data.savings.records, currentYM]);
+    return {
+      monthSaved: Number(m.toFixed(2)),
+      weekSaved: Number(w.toFixed(2)),
+      totalSaved: Number(tot.toFixed(2)),
+    };
+  }, [data.savings.records, currentYM, curWeekNow]);
 
-  const savingsGoal = data.savings.monthlyGoal;
-  const savingsPct = savingsGoal > 0 ? Math.min(100, (monthSaved / savingsGoal) * 100) : 0;
+  const isWeeklySavings = data.savings.goalPeriod === 'weekly';
+  const periodSaved = isWeeklySavings ? weekSaved : monthSaved;
+  const savingsGoal = isWeeklySavings ? data.savings.weeklyGoal || 120 : data.savings.monthlyGoal;
+  const savingsPct = savingsGoal > 0 ? Math.min(100, (periodSaved / savingsGoal) * 100) : 0;
+  const dreamTarget = data.savings.targetTotalAmount || 0;
 
   return (
     <div className="pb-28 px-4 pt-3 space-y-3.5">
@@ -316,7 +326,9 @@ export const WeeklyTab: React.FC<Props> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold truncate">本月存钱目标</span>
+                <span className="text-xs font-bold truncate">
+                  {isWeeklySavings ? '本周存钱目标' : '本月存钱目标'}
+                </span>
                 {data.savings.reminder.enabled && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium shrink-0">
                     <Bell className="w-2.5 h-2.5" />
@@ -325,14 +337,16 @@ export const WeeklyTab: React.FC<Props> = ({
                 )}
               </div>
               <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                累计已存 <strong className="text-[var(--text-primary)]">{formatMoney(totalSaved)}</strong>
+                {dreamTarget > 0
+                  ? `${data.savings.targetDreamName || '总目标'} ${formatMoney(totalSaved, 'CNY', false)}/${formatMoney(dreamTarget, 'CNY', false)}`
+                  : `累计已存 ${formatMoney(totalSaved)}`}
               </div>
             </div>
           </div>
 
           <div className="text-right shrink-0">
             <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
-              {formatMoney(monthSaved, 'CNY', false)}
+              {formatMoney(periodSaved, 'CNY', false)}
               <span className="text-[11px] font-normal text-[var(--text-secondary)]">
                 /{formatMoney(savingsGoal, 'CNY', false)}
               </span>

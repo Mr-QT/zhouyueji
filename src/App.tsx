@@ -42,6 +42,7 @@ import { UpdateModal } from './components/UpdateModal';
 import { SavingsVaultModal } from './components/SavingsVaultModal';
 import { BudgetModal } from './components/BudgetModal';
 import { DailyAllowanceModal } from './components/DailyAllowanceModal';
+import { ConfirmDialog, ConfirmState } from './components/ConfirmDialog';
 import { checkAppUpdate, ReleaseCheckResult } from './utils/updater';
 import { popTopBackHandler } from './utils/backStack';
 
@@ -71,6 +72,7 @@ export const App: React.FC = () => {
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [syncingDeepSeek, setSyncingDeepSeek] = useState(false);
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
 
   const lastRootBackTimeRef = useRef<number>(0);
   const activeTabRef = useRef<ActiveTab>(activeTab);
@@ -257,8 +259,12 @@ export const App: React.FC = () => {
     showToast('已删除该笔记录（扣减余额已自动退回）');
   };
 
-  /** Recharge Prepaid Balance Account (Does NOT count as weekly/monthly spending!) */
-  const handleRechargeBalance = (accountId: string, nativeAmount: number, note: string) => {
+  const handleRechargeBalance = (
+    accountId: string,
+    nativeAmount: number,
+    note: string,
+    sourceChannelName: string
+  ) => {
     setData((prev) => ({
       ...prev,
       balanceAccounts: prev.balanceAccounts.map((acc) => {
@@ -270,7 +276,7 @@ export const App: React.FC = () => {
           amount: nativeAmount,
           balanceAfter: nextBal,
           date: formatDateYMD(new Date()),
-          note,
+          note: note ? `${sourceChannelName}充值 · ${note}` : `${sourceChannelName}充值`,
           createdAt: Date.now(),
         };
         return {
@@ -280,7 +286,17 @@ export const App: React.FC = () => {
         };
       }),
     }));
-    showToast('充值成功！余额已入池（不占用周预算）');
+    showToast(`已通过「${sourceChannelName}」充值入池（不占用周预算）`);
+  };
+
+  const handleRenameBalanceAccount = (accountId: string, newName: string) => {
+    setData((prev) => ({
+      ...prev,
+      balanceAccounts: prev.balanceAccounts.map((acc) =>
+        acc.id === accountId ? { ...acc, name: newName } : acc
+      ),
+    }));
+    showToast(`账户已更名为「${newName}」`);
   };
 
   const handleCalibrateBalance = (accountId: string, newNativeBalance: number) => {
@@ -596,7 +612,7 @@ export const App: React.FC = () => {
   const handleLoadDemo = () => {
     setData(buildSampleDemoData(new Date()));
     setWeekAnchor(new Date());
-    showToast('已载入示例账单、校园卡余额与日本节点订阅');
+    showToast('已载入示例账单、校园卡余额与云服务器订阅');
   };
 
   const handleClearAll = () => {
@@ -678,6 +694,7 @@ export const App: React.FC = () => {
           onSaveDeepSeekKeyAndSync={handleSaveDeepSeekKeyAndSync}
           syncingDeepSeek={syncingDeepSeek}
           onUpdateExchangeRates={handleUpdateRates}
+          onRequestConfirm={setConfirmState}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onShowToast={showToast}
         />
@@ -688,9 +705,11 @@ export const App: React.FC = () => {
           data={data}
           onRechargeBalance={handleRechargeBalance}
           onCalibrateBalance={handleCalibrateBalance}
+          onRenameBalanceAccount={handleRenameBalanceAccount}
           onAddBalanceAccount={handleAddBalanceAccount}
           onDeleteBalanceAccount={handleDeleteBalanceAccount}
           onSaveDeepSeekKeyAndSync={handleSaveDeepSeekKeyAndSync}
+          onRequestConfirm={setConfirmState}
           syncingDeepSeek={syncingDeepSeek}
         />
       )}
@@ -731,10 +750,10 @@ export const App: React.FC = () => {
             }`}
           >
             <Repeat className="w-5 h-5" />
-            <span className="text-[10px]">每月扣费</span>
+            <span className="text-[10px]">自动扣费</span>
           </button>
 
-          {/* Center Floating + Button */}
+          {/* Center + Button cleanly aligned INSIDE bottom navigation bar (zero border collision!) */}
           <div className="flex items-center justify-center">
             <button
               onClick={() => {
@@ -743,7 +762,7 @@ export const App: React.FC = () => {
                 setIsTxModalOpen(true);
               }}
               aria-label="记一笔"
-              className="w-12 h-12 -mt-4 rounded-2xl bg-[var(--accent)] text-white shadow-lg shadow-[var(--accent)]/35 flex items-center justify-center active:scale-92 transition-transform"
+              className="w-11 h-11 rounded-2xl bg-[var(--accent)] text-white shadow-md shadow-[var(--accent)]/30 flex items-center justify-center active:scale-92 transition-transform"
             >
               <Plus className="w-6 h-6 stroke-[2.5]" />
             </button>
@@ -786,6 +805,7 @@ export const App: React.FC = () => {
         editingTx={editingTx}
         onSave={handleSaveTransaction}
         onDelete={handleDeleteTransaction}
+        onRequestConfirm={setConfirmState}
       />
 
       <BudgetModal
@@ -812,6 +832,7 @@ export const App: React.FC = () => {
         weeklyUnspentBuffer={weeklyUnspentBuffer}
         onUpdateSavings={handleUpdateSavings}
         onApplyRecommendedBudgets={handleApplyRecommendedBudgets}
+        onRequestConfirm={setConfirmState}
         onShowToast={showToast}
       />
 
@@ -836,6 +857,7 @@ export const App: React.FC = () => {
         onImportBackup={(restored) => setData(applyAutoSubscriptionBilling(restored))}
         onLoadDemoData={handleLoadDemo}
         onClearAllRecords={handleClearAll}
+        onRequestConfirm={setConfirmState}
         onShowToast={showToast}
         latestRelease={latestRelease}
         checkingUpdate={checkingUpdate}
@@ -846,6 +868,8 @@ export const App: React.FC = () => {
         release={isUpdateModalOpen ? latestRelease : null}
         onClose={() => setIsUpdateModalOpen(false)}
       />
+
+      <ConfirmDialog state={confirmState} onClose={() => setConfirmState(null)} />
     </div>
   );
 };

@@ -9,20 +9,25 @@ import {
   ArrowUpRight,
   Sliders,
   AlertTriangle,
+  Pencil,
 } from 'lucide-react';
 import { AppData, BalanceAccount, CurrencyCode } from '../types';
 import { CURRENCY_META, MORANDI_PALETTE, SELECTABLE_ICONS } from '../constants';
-import { convertToCNY, formatDateYMD, formatMoney, triggerKeyHaptic } from '../utils/dateAndMoney';
+import { convertToCNY, formatMoney, getUnifiedChannels, triggerKeyHaptic } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
+import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
+import { ConfirmState } from './ConfirmDialog';
 
 interface Props {
   data: AppData;
-  onRechargeBalance: (accountId: string, nativeAmount: number, note: string) => void;
+  onRechargeBalance: (accountId: string, nativeAmount: number, note: string, sourceChannelName: string) => void;
   onCalibrateBalance: (accountId: string, newNativeBalance: number) => void;
+  onRenameBalanceAccount: (accountId: string, newName: string) => void;
   onAddBalanceAccount: (acc: Omit<BalanceAccount, 'id' | 'logs'>) => void;
   onDeleteBalanceAccount: (accountId: string) => void;
   onSaveDeepSeekKeyAndSync: (apiKey: string) => Promise<void>;
+  onRequestConfirm: (cfg: ConfirmState) => void;
   syncingDeepSeek: boolean;
 }
 
@@ -30,21 +35,24 @@ export const BalancesTab: React.FC<Props> = ({
   data,
   onRechargeBalance,
   onCalibrateBalance,
+  onRenameBalanceAccount,
   onAddBalanceAccount,
   onDeleteBalanceAccount,
   onSaveDeepSeekKeyAndSync,
+  onRequestConfirm,
   syncingDeepSeek,
 }) => {
   const [activeAccount, setActiveAccount] = useState<BalanceAccount | null>(null);
-  const [sheetMode, setSheetMode] = useState<'recharge' | 'calibrate' | 'logs' | 'deepseek_key'>('recharge');
+  const [sheetMode, setSheetMode] = useState<'recharge' | 'calibrate' | 'rename' | 'logs' | 'deepseek_key'>('recharge');
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
 
   useBackClose(Boolean(activeAccount), () => setActiveAccount(null));
   useBackClose(isNewModalOpen, () => setIsNewModalOpen(false));
 
-  // Sheet form state
   const [amountStr, setAmountStr] = useState('');
   const [noteStr, setNoteStr] = useState('');
+  const [renameDraft, setRenameDraft] = useState('');
+  const [rechargeSourceId, setRechargeSourceId] = useState<string>('pm_wechat');
   const [apiKeyDraft, setApiKeyDraft] = useState('');
 
   // New balance pool form state
@@ -57,6 +65,11 @@ export const BalancesTab: React.FC<Props> = ({
 
   const rates = data.exchangeRates.ratesToCNY;
 
+  const channelMap = useMemo(
+    () => getUnifiedChannels(data.paymentMethods, data.balanceAccounts).allMap,
+    [data.paymentMethods, data.balanceAccounts]
+  );
+
   const totalBalanceCNY = useMemo(() => {
     const sum = data.balanceAccounts.reduce(
       (acc, b) => acc + Math.max(0, convertToCNY(b.balance, b.currency, rates)),
@@ -65,7 +78,6 @@ export const BalancesTab: React.FC<Props> = ({
     return Number(sum.toFixed(2));
   }, [data.balanceAccounts, rates]);
 
-  // Live account lookup so logs/balance update reactively while modal is open
   const liveActive = useMemo(
     () => (activeAccount ? data.balanceAccounts.find((b) => b.id === activeAccount.id) || null : null),
     [activeAccount, data.balanceAccounts]
@@ -73,12 +85,14 @@ export const BalancesTab: React.FC<Props> = ({
 
   const openAccountAction = (
     acc: BalanceAccount,
-    mode: 'recharge' | 'calibrate' | 'logs' | 'deepseek_key'
+    mode: 'recharge' | 'calibrate' | 'rename' | 'logs' | 'deepseek_key'
   ) => {
     setActiveAccount(acc);
     setSheetMode(mode);
     setAmountStr(mode === 'calibrate' ? String(acc.balance) : '');
+    setRenameDraft(acc.name);
     setNoteStr('');
+    setRechargeSourceId(data.paymentMethods[0]?.id || 'pm_wechat');
     setApiKeyDraft(acc.apiKey || '');
   };
 
@@ -86,7 +100,8 @@ export const BalancesTab: React.FC<Props> = ({
     if (!liveActive) return;
     const val = parseFloat(amountStr);
     if (isNaN(val) || val <= 0) return;
-    onRechargeBalance(liveActive.id, Number(val.toFixed(2)), noteStr.trim() || '余额充值');
+    const srcName = channelMap.get(rechargeSourceId)?.name || '微信支付';
+    onRechargeBalance(liveActive.id, Number(val.toFixed(2)), noteStr.trim(), srcName);
     setActiveAccount(null);
   };
 
@@ -96,6 +111,22 @@ export const BalancesTab: React.FC<Props> = ({
     if (isNaN(val)) return;
     onCalibrateBalance(liveActive.id, Number(val.toFixed(2)));
     setActiveAccount(null);
+  };
+
+  const handleSubmitRename = () => {
+    if (!liveActive || !renameDraft.trim()) return;
+    onRenameBalanceAccount(liveActive.id, renameDraft.trim());
+    setActiveAccount(null);
+  };
+
+  const handleRequestDeleteAccount = (acc: BalanceAccount) => {
+    onRequestConfirm({
+      title: `确认删除「${acc.name}」？`,
+      message: '删除后该余额账户及其充值/扣款流水将被移除（历史消费账单会保留），此操作不可恢复。',
+      onConfirm: () => {
+        onDeleteBalanceAccount(acc.id);
+      },
+    });
   };
 
   const handleCreateAccount = () => {
@@ -116,7 +147,7 @@ export const BalancesTab: React.FC<Props> = ({
   };
 
   return (
-    <div className="pb-28 px-4 pt-3 space-y-4">
+    <div className="pb-24 px-4 pt-3 space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
@@ -148,7 +179,7 @@ export const BalancesTab: React.FC<Props> = ({
           </span>
         </div>
         <div className="text-[11px] text-white/80 leading-relaxed pt-1 border-t border-white/15">
-          支持人民币与美元等多币种独立储值：三餐/热水自动扣<strong>校园卡</strong>，每月订阅可自动扣<strong>日本节点</strong>等预充余额。
+          支持人民币与美元等多币种独立储值：三餐/热水自动扣<strong>校园卡</strong>，自动扣费项目可自动扣<strong>云服务器</strong>等预充余额。
         </div>
       </div>
 
@@ -156,7 +187,6 @@ export const BalancesTab: React.FC<Props> = ({
       <div className="space-y-3">
         {data.balanceAccounts.map((acc) => {
           const isDeepSeek = acc.provider === 'deepseek_api';
-          // Check if any active subscription deducts from this balance account
           const pmId = acc.id === 'bal_campus' ? 'pm_bal_campus' : `pm_${acc.id}`;
           const linkedSubs = data.subscriptions.filter(
             (s) => s.status === 'active' && s.paymentMethodId === pmId && s.billingMode !== 'variable'
@@ -185,7 +215,7 @@ export const BalancesTab: React.FC<Props> = ({
                       <span className="font-bold text-sm truncate">{acc.name}</span>
                       {acc.pinnedTopLevel && (
                         <span className="px-1.5 py-0.5 rounded-md bg-rose-500/12 text-rose-600 dark:text-rose-400 text-[10px] font-bold shrink-0">
-                          一级快捷渠道
+                          一级快捷
                         </span>
                       )}
                       {isDeepSeek && (
@@ -211,7 +241,6 @@ export const BalancesTab: React.FC<Props> = ({
                   </div>
                 </div>
 
-                {/* Right Balance Display */}
                 <div className="text-right shrink-0">
                   <div
                     className={`text-lg font-extrabold ${
@@ -244,7 +273,7 @@ export const BalancesTab: React.FC<Props> = ({
                       className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
                     >
                       <KeyRound className="w-3.5 h-3.5 text-[var(--accent)]" />
-                      <span>{acc.apiKey ? 'API Key' : '配置 Key'}</span>
+                      <span>{acc.apiKey ? 'Key' : '配置 Key'}</span>
                     </button>
                     {acc.apiKey && (
                       <button
@@ -255,7 +284,7 @@ export const BalancesTab: React.FC<Props> = ({
                         <RefreshCw
                           className={`w-3.5 h-3.5 ${syncingDeepSeek ? 'animate-spin' : ''}`}
                         />
-                        <span>同步余额与用量</span>
+                        <span>同步</span>
                       </button>
                     )}
                   </div>
@@ -280,21 +309,26 @@ export const BalancesTab: React.FC<Props> = ({
 
                 <div className="flex items-center gap-1">
                   <button
+                    onClick={() => openAccountAction(acc, 'rename')}
+                    className="p-1.5 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent)]"
+                    title="编辑名称"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
                     onClick={() => openAccountAction(acc, 'logs')}
                     className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-medium flex items-center gap-1 whitespace-nowrap"
                   >
                     <History className="w-3.5 h-3.5" />
                     <span>明细 ({acc.logs.length})</span>
                   </button>
-                  {!['bal_campus', 'bal_deepseek', 'bal_jp_node'].includes(acc.id) && (
-                    <button
-                      onClick={() => onDeleteBalanceAccount(acc.id)}
-                      className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-500/10"
-                      title="删除账户"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <button
+                    onClick={() => handleRequestDeleteAccount(acc)}
+                    className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-500/10"
+                    title="删除账户"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -302,7 +336,7 @@ export const BalancesTab: React.FC<Props> = ({
         })}
       </div>
 
-      {/* Account Operation Bottom Sheet (Recharge / Calibrate / Logs / DeepSeek API Key) */}
+      {/* Account Operation Bottom Sheet */}
       {liveActive && (
         <div
           onClick={() => setActiveAccount(null)}
@@ -310,16 +344,18 @@ export const BalancesTab: React.FC<Props> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[85vh] flex flex-col"
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[85vh] flex flex-col overscroll-contain"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <h3 className="text-base font-bold truncate">
                   {liveActive.name} ·{' '}
                   {sheetMode === 'recharge'
                     ? '余额充值'
                     : sheetMode === 'calibrate'
-                    ? '手动校准当前余额'
+                    ? '校准真实余额'
+                    : sheetMode === 'rename'
+                    ? '修改账户名称'
                     : sheetMode === 'deepseek_key'
                     ? 'DeepSeek 开放平台接入'
                     : '充值与扣款流水'}
@@ -337,7 +373,7 @@ export const BalancesTab: React.FC<Props> = ({
             </div>
 
             {sheetMode === 'recharge' && (
-              <div className="space-y-3">
+              <div className="space-y-3 overflow-y-auto overscroll-contain">
                 <div>
                   <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1.5">
                     充值金额 ({CURRENCY_META[liveActive.currency].symbol} {liveActive.currency})
@@ -347,12 +383,11 @@ export const BalancesTab: React.FC<Props> = ({
                     step="0.01"
                     value={amountStr}
                     onChange={(e) => setAmountStr(e.target.value)}
-                    placeholder={`输入充值金额（不计入当周花销）`}
+                    placeholder="输入充值金额（不计入当周花销）"
                     className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-base font-extrabold outline-none"
                   />
                 </div>
 
-                {/* Quick Amount Presets */}
                 <div className="flex flex-wrap gap-2">
                   {(liveActive.currency === 'USD' ? [6, 10, 20, 30, 50] : [30, 50, 100, 200, 300]).map(
                     (preset) => (
@@ -371,11 +406,24 @@ export const BalancesTab: React.FC<Props> = ({
                   )}
                 </div>
 
+                {/* Recharge Payment Source Channel Selector */}
+                <div>
+                  <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1.5">
+                    本次充值的支付方式
+                  </label>
+                  <ChannelSelectorTrigger
+                    selectedId={rechargeSourceId}
+                    onSelect={setRechargeSourceId}
+                    directMethods={data.paymentMethods}
+                    balanceAccounts={[]}
+                  />
+                </div>
+
                 <input
                   type="text"
                   value={noteStr}
                   onChange={(e) => setNoteStr(e.target.value)}
-                  placeholder="备注（如：圈存机充值 / 官网支付宝充值）"
+                  placeholder="备注（如：圈存机充值 / 官网充值）"
                   className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs outline-none"
                 />
 
@@ -389,10 +437,32 @@ export const BalancesTab: React.FC<Props> = ({
               </div>
             )}
 
+            {sheetMode === 'rename' && (
+              <div className="space-y-3">
+                <label className="text-xs font-semibold text-[var(--text-secondary)] block">
+                  新的账户名称
+                </label>
+                <input
+                  type="text"
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  placeholder="输入新的账户名称"
+                  className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
+                />
+                <button
+                  onClick={handleSubmitRename}
+                  disabled={!renameDraft.trim()}
+                  className="w-full py-3 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white text-sm font-bold shadow-md"
+                >
+                  保存新名称
+                </button>
+              </div>
+            )}
+
             {sheetMode === 'calibrate' && (
               <div className="space-y-3">
                 <p className="text-xs text-[var(--text-secondary)]">
-                  如果卡内真实余额与记录有偏差，可直接输入当前真实剩余金额进行对齐（不会产生虚假花销账单）：
+                  输入当前真实剩余金额进行对齐（不会产生虚假花销账单）：
                 </p>
                 <input
                   type="number"
@@ -414,7 +484,7 @@ export const BalancesTab: React.FC<Props> = ({
             {sheetMode === 'deepseek_key' && (
               <div className="space-y-3">
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  填入你在 <strong>platform.deepseek.com</strong> 创建的 API Key（仅保存在你手机本地存储，绝不上传第三方）。连接后自动读取实时余额，并根据余额消耗差额自动计入每月 DeepSeek 用量花销！
+                  填入来自 <strong>platform.deepseek.com</strong> 的 API Key（仅存本机），自动获取实时余额并统计月度用量。
                 </p>
                 <input
                   type="password"
@@ -423,18 +493,6 @@ export const BalancesTab: React.FC<Props> = ({
                   placeholder="sk-..."
                   className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-mono outline-none"
                 />
-                {liveActive.toppedUpBalance !== undefined && (
-                  <div className="p-3 rounded-2xl bg-[var(--bg-subtle)]/70 grid grid-cols-2 gap-2 text-xs">
-                    <div>
-                      <span className="text-[var(--text-secondary)] block text-[10px]">充值可用余额</span>
-                      <span className="font-bold">¥{liveActive.toppedUpBalance}</span>
-                    </div>
-                    <div>
-                      <span className="text-[var(--text-secondary)] block text-[10px]">赠送未过期余额</span>
-                      <span className="font-bold">¥{liveActive.grantedBalance || 0}</span>
-                    </div>
-                  </div>
-                )}
                 <button
                   onClick={async () => {
                     await onSaveDeepSeekKeyAndSync(apiKeyDraft);
@@ -450,7 +508,7 @@ export const BalancesTab: React.FC<Props> = ({
             )}
 
             {sheetMode === 'logs' && (
-              <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+              <div className="flex-1 overflow-y-auto overscroll-contain space-y-2 pr-0.5">
                 {liveActive.logs.length === 0 ? (
                   <div className="text-center py-8 text-xs text-[var(--text-secondary)]">
                     暂无充值或扣款记录
@@ -464,8 +522,7 @@ export const BalancesTab: React.FC<Props> = ({
                       <div className="min-w-0">
                         <div className="font-semibold truncate">{log.note}</div>
                         <div className="text-[10px] text-[var(--text-secondary)]">
-                          {log.date} · 变动后余额{' '}
-                          {formatMoney(log.balanceAfter, liveActive.currency)}
+                          {log.date} · 余额 {formatMoney(log.balanceAfter, liveActive.currency)}
                         </div>
                       </div>
                       <span
@@ -493,7 +550,7 @@ export const BalancesTab: React.FC<Props> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[88vh] overflow-y-auto"
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">新增预充值余额账户</h3>
@@ -516,7 +573,7 @@ export const BalancesTab: React.FC<Props> = ({
                 type="text"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="账户名称（如：美国VPS余额、OpenRouter余额）"
+                placeholder="账户名称（如：云服务器余额、OpenRouter余额）"
                 className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
               />
             </div>

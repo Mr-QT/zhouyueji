@@ -130,7 +130,11 @@ export interface SavingsReminderConfig {
 }
 
 export interface SavingsConfig {
+  goalPeriod?: 'monthly' | 'weekly';
   monthlyGoal: number;
+  weeklyGoal?: number;
+  targetDreamName?: string;
+  targetTotalAmount?: number;
   expectedMonthlyIncome: number;
   records: SavingsRecord[];
   reminder: SavingsReminderConfig;

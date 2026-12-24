@@ -7,17 +7,19 @@ import {
   Award,
   Layers,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { AppData, Category, MonthlyCalcMode, Transaction } from '../types';
 import {
-  formatDateYMD,
   formatMoney,
   formatMonthYM,
   getDaysInMonth,
   getMonthlyEquivalentCNY,
+  getUnifiedChannels,
   getWeekdayCN,
   getWeekRange,
 } from '../utils/dateAndMoney';
+import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 
 interface Props {
@@ -36,12 +38,20 @@ export const AnalyticsTab: React.FC<Props> = ({
   const [scope, setScope] = useState<'week' | 'month'>('month');
   const [weekOffset, setWeekOffset] = useState(0);
   const [monthOffset, setMonthOffset] = useState(0);
+  const [drilldown, setDrilldown] = useState<{ title: string; items: Transaction[] } | null>(null);
+
+  useBackClose(Boolean(drilldown), () => setDrilldown(null));
 
   const catMap = useMemo(() => {
     const m = new Map<string, Category>();
     data.categories.forEach((c) => m.set(c.id, c));
     return m;
   }, [data.categories]);
+
+  const channelMap = useMemo(
+    () => getUnifiedChannels(data.paymentMethods, data.balanceAccounts).allMap,
+    [data.paymentMethods, data.balanceAccounts]
+  );
 
   // Target Week & Previous Week
   const targetWeekDate = useMemo(() => {
@@ -119,20 +129,21 @@ export const AnalyticsTab: React.FC<Props> = ({
 
       // 7-day bar chart (Mon -> Sun)
       const bars = curWeek.days.map((ymd) => {
-        const daySum = txs
-          .filter((t) => t.type === 'expense' && t.date === ymd)
-          .reduce((s, t) => s + t.amount, 0);
+        const dayItems = txs.filter((t) => t.type === 'expense' && t.date === ymd);
+        const daySum = dayItems.reduce((s, t) => s + t.amount, 0);
         return {
           label: getWeekdayCN(ymd).replace('周', ''),
           subLabel: ymd.slice(8),
           value: Number(daySum.toFixed(2)),
+          items: dayItems,
         };
       });
 
-      const topExpenses = txs
+      const allExpenseItems = txs
         .filter((t) => t.type === 'expense')
-        .sort((a, b) => b.amount - a.amount)
-        .slice(0, 5);
+        .sort((a, b) => (b.date === a.date ? b.createdAt - a.createdAt : b.date.localeCompare(a.date)));
+
+      const topExpenses = [...allExpenseItems].sort((a, b) => b.amount - a.amount).slice(0, 5);
 
       return {
         totalExpense: Number((dailyExp + subExp).toFixed(2)),
@@ -142,6 +153,7 @@ export const AnalyticsTab: React.FC<Props> = ({
         prevTotalExpense: Number(prevExp.toFixed(2)),
         byCat,
         bars,
+        allExpenseItems,
         topExpenses,
       };
     } else {
@@ -200,24 +212,25 @@ export const AnalyticsTab: React.FC<Props> = ({
       }
 
       const bars = ranges.map((r) => {
-        const sum = txs
-          .filter((t) => {
-            if (t.type !== 'expense') return false;
-            const dayNum = Number(t.date.slice(8));
-            return dayNum >= r.min && dayNum <= r.max;
-          })
-          .reduce((s, t) => s + t.amount, 0);
+        const rangeItems = txs.filter((t) => {
+          if (t.type !== 'expense') return false;
+          const dayNum = Number(t.date.slice(8));
+          return dayNum >= r.min && dayNum <= r.max;
+        });
+        const sum = rangeItems.reduce((s, t) => s + t.amount, 0);
         return {
           label: r.label,
           subLabel: r.sub,
           value: Number(sum.toFixed(2)),
+          items: rangeItems,
         };
       });
 
-      const topExpenses = txs
+      const allExpenseItems = txs
         .filter((t) => t.type === 'expense')
-        .sort((a, b) => b.amount - a.amount)
-        .slice(0, 5);
+        .sort((a, b) => (b.date === a.date ? b.createdAt - a.createdAt : b.date.localeCompare(a.date)));
+
+      const topExpenses = [...allExpenseItems].sort((a, b) => b.amount - a.amount).slice(0, 5);
 
       return {
         totalExpense: Number((dailyExp + effectiveSubExp).toFixed(2)),
@@ -227,6 +240,7 @@ export const AnalyticsTab: React.FC<Props> = ({
         prevTotalExpense: Number(prevTotal.toFixed(2)),
         byCat,
         bars,
+        allExpenseItems,
         topExpenses,
       };
     }
@@ -361,20 +375,32 @@ export const AnalyticsTab: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Big Total & Period-over-Period Comparison */}
-        <div className="flex items-end justify-between">
-          <div>
-            <div className="text-xs text-[var(--text-secondary)]">
-              {scope === 'week'
-                ? '该周总支出'
-                : data.monthlyCalcMode === 'actual'
-                ? '本月总花销（扣费当月实付）'
-                : '本月总花销（年/季订阅按月均摊）'}
+        {/* Big Total (Clickable to view full expense breakdown!) & Period-over-Period Comparison */}
+        <div className="flex items-end justify-between gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              setDrilldown({
+                title: `${periodTitle} · 全部支出明细`,
+                items: stats.allExpenseItems,
+              })
+            }
+            className="text-left active:opacity-75 transition-opacity"
+          >
+            <div className="text-xs text-[var(--text-secondary)] flex items-center gap-1">
+              <span>
+                {scope === 'week'
+                  ? '该周总支出'
+                  : data.monthlyCalcMode === 'actual'
+                  ? '本月总花销（实付）'
+                  : '本月总花销（均摊）'}
+              </span>
+              <span className="text-[10px] text-[var(--accent)] font-semibold">看明细 ›</span>
             </div>
             <div className="text-3xl font-extrabold tracking-tight mt-1">
               {formatMoney(stats.totalExpense)}
             </div>
-          </div>
+          </button>
 
           {/* Period-over-period badge */}
           <div className="text-right">
@@ -412,19 +438,41 @@ export const AnalyticsTab: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Dual-Color Split Bar: Daily Spending vs Fixed Subscription */}
+        {/* Dual-Color Split Bar: Clickable Daily Spending vs Auto-Deduction */}
         <div className="space-y-2 pt-1">
-          <div className="flex items-center justify-between text-xs">
-            <div className="flex items-center gap-1.5">
+          <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() =>
+                setDrilldown({
+                  title: `${periodTitle} · 日常弹性花销`,
+                  items: stats.allExpenseItems.filter(
+                    (t) => !t.subscriptionId && t.categoryId !== 'exp_subscription'
+                  ),
+                })
+              }
+              className="flex items-center gap-1.5 active:opacity-75"
+            >
               <span className="w-2.5 h-2.5 rounded-full bg-[#DF826C]" />
               <span className="text-[var(--text-secondary)]">日常弹性花销</span>
-              <span className="font-bold">{formatMoney(stats.dailyExpense)}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
+              <span className="font-bold underline decoration-dotted">{formatMoney(stats.dailyExpense)}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setDrilldown({
+                  title: `${periodTitle} · 自动扣费与用量`,
+                  items: stats.allExpenseItems.filter(
+                    (t) => Boolean(t.subscriptionId || t.categoryId === 'exp_subscription')
+                  ),
+                })
+              }
+              className="flex items-center gap-1.5 active:opacity-75"
+            >
               <span className="w-2.5 h-2.5 rounded-full bg-[#6E7FE0]" />
-              <span className="text-[var(--text-secondary)]">固定订阅扣费</span>
-              <span className="font-bold">{formatMoney(stats.subscriptionExpense)}</span>
-            </div>
+              <span className="text-[var(--text-secondary)]">自动扣费</span>
+              <span className="font-bold underline decoration-dotted">{formatMoney(stats.subscriptionExpense)}</span>
+            </button>
           </div>
 
           <div className="h-3 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden flex">
@@ -475,26 +523,38 @@ export const AnalyticsTab: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Bar Trend Chart */}
-      <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 shadow-2xs space-y-4">
+      {/* Bar Trend Chart (Fixed bottom overflow inside card border + clickable bars!) */}
+      <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 shadow-2xs space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold">
             {scope === 'week' ? '每日花销趋势' : '本月各周花销趋势'}
           </h3>
           <span className="text-[11px] text-[var(--text-secondary)]">
-            峰值 {formatMoney(Math.max(...stats.bars.map((b) => b.value), 0))}
+            点击柱子看明细 · 峰值 {formatMoney(Math.max(...stats.bars.map((b) => b.value), 0))}
           </span>
         </div>
 
-        <div className="grid grid-flow-col auto-cols-fr gap-2 items-end h-36 pt-5">
+        <div className="grid grid-flow-col auto-cols-fr gap-2 items-end pt-2 pb-1">
           {stats.bars.map((b, idx) => {
-            const heightPct = b.value > 0 ? Math.max(8, (b.value / maxBar) * 100) : 4;
+            const heightPct = b.value > 0 ? Math.max(10, (b.value / maxBar) * 100) : 0;
             return (
-              <div key={idx} className="flex flex-col items-center h-full justify-end gap-1.5">
-                <span className="text-[10px] font-semibold text-[var(--text-secondary)]">
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  if (b.items.length > 0) {
+                    setDrilldown({
+                      title: `${b.label} (${b.subLabel}) 支出明细`,
+                      items: b.items,
+                    });
+                  }
+                }}
+                className="flex flex-col items-center justify-end gap-1.5 active:opacity-75"
+              >
+                <span className="text-[10px] font-semibold text-[var(--text-secondary)] min-h-[14px] leading-none">
                   {b.value > 0 ? `¥${Math.round(b.value)}` : ''}
                 </span>
-                <div className="w-full max-w-[28px] bg-[var(--bg-subtle)] rounded-t-xl rounded-b-lg h-24 flex items-end overflow-hidden">
+                <div className="w-full max-w-[26px] bg-[var(--bg-subtle)] rounded-t-xl rounded-b-lg h-24 flex items-end overflow-hidden">
                   <div
                     className={`w-full rounded-t-xl transition-all duration-300 ${
                       b.value > 0 ? 'bg-[var(--accent)]' : 'bg-transparent'
@@ -502,11 +562,11 @@ export const AnalyticsTab: React.FC<Props> = ({
                     style={{ height: `${heightPct}%` }}
                   />
                 </div>
-                <div className="text-center leading-tight">
+                <div className="text-center leading-tight pt-0.5">
                   <div className="text-[11px] font-semibold">{b.label}</div>
-                  <div className="text-[9px] text-[var(--text-secondary)]">{b.subLabel}</div>
+                  <div className="text-[9px] text-[var(--text-secondary)] mt-0.5">{b.subLabel}</div>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -560,9 +620,23 @@ export const AnalyticsTab: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {donutItems.map((item) => (
-                <div key={item.catId} className="flex items-center justify-between text-xs">
+                <button
+                  key={item.catId}
+                  type="button"
+                  onClick={() =>
+                    setDrilldown({
+                      title: `${periodTitle} · ${item.name}明细`,
+                      items: stats.allExpenseItems.filter((t) =>
+                        item.catId === 'exp_subscription'
+                          ? Boolean(t.subscriptionId || t.categoryId === 'exp_subscription')
+                          : t.categoryId === item.catId
+                      ),
+                    })
+                  }
+                  className="w-full flex items-center justify-between text-xs p-2 rounded-2xl hover:bg-[var(--bg-subtle)]/60 active:bg-[var(--bg-subtle)] transition-colors"
+                >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
                       className="w-7 h-7 rounded-xl flex items-center justify-center text-white shrink-0"
@@ -575,8 +649,11 @@ export const AnalyticsTab: React.FC<Props> = ({
                       {item.pct.toFixed(1)}%
                     </span>
                   </div>
-                  <span className="font-bold">{formatMoney(item.amount)}</span>
-                </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="font-bold">{formatMoney(item.amount)}</span>
+                    <span className="text-[var(--text-secondary)]">›</span>
+                  </div>
+                </button>
               ))}
             </div>
           </div>
@@ -647,6 +724,84 @@ export const AnalyticsTab: React.FC<Props> = ({
           </div>
         )}
       </div>
+      {/* Drilldown Expense Details Sheet */}
+      {drilldown && (
+        <div
+          onClick={() => setDrilldown(null)}
+          className="fixed inset-0 z-[56] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-3 max-h-[82vh] flex flex-col overscroll-contain"
+          >
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold truncate">{drilldown.title}</h3>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  共 {drilldown.items.length} 笔 · 合计{' '}
+                  {formatMoney(drilldown.items.reduce((s, x) => s + x.amount, 0))}
+                </p>
+              </div>
+              <button
+                onClick={() => setDrilldown(null)}
+                className="p-1.5 rounded-full text-[var(--text-secondary)] shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto overscroll-contain space-y-2 pr-0.5">
+              {drilldown.items.length === 0 ? (
+                <div className="text-center py-8 text-xs text-[var(--text-secondary)]">
+                  暂无具体流水记录
+                </div>
+              ) : (
+                drilldown.items.map((tx) => {
+                  const cat = catMap.get(tx.categoryId);
+                  const ch = tx.paymentMethodId ? channelMap.get(tx.paymentMethodId) : undefined;
+                  return (
+                    <button
+                      key={tx.id}
+                      onClick={() => onEditTx(tx)}
+                      className="w-full p-3 rounded-2xl bg-[var(--bg-subtle)]/60 flex items-center justify-between gap-2 text-left"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-8 h-8 rounded-xl flex items-center justify-center text-white shrink-0"
+                          style={{ backgroundColor: cat?.color || '#98A0AE' }}
+                        >
+                          <DynamicIcon name={cat?.icon || 'MoreHorizontal'} className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold truncate">
+                              {tx.note || cat?.name || '花销'}
+                            </span>
+                            {ch && (
+                              <span
+                                className="px-1.5 py-0.2 rounded text-[10px] font-medium shrink-0"
+                                style={{ backgroundColor: `${ch.color}1C`, color: ch.color }}
+                              >
+                                {ch.name}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-[var(--text-secondary)]">
+                            {tx.date} · {cat?.name}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-xs font-extrabold shrink-0">
+                        -{formatMoney(tx.amount)}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

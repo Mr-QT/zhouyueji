@@ -62,8 +62,8 @@ export const DEFAULT_BALANCE_ACCOUNTS: BalanceAccount[] = [
   },
   {
     id: 'bal_jp_node',
-    name: '日本节点余额',
-    icon: 'Globe',
+    name: '云服务器余额',
+    icon: 'Server',
     color: '#6E7FE0',
     currency: 'USD',
     balance: 0,
@@ -122,14 +122,14 @@ export const DEFAULT_DIRECT_PAYMENT_METHODS: PaymentMethod[] = [
 
 export const SUBSCRIPTION_TEMPLATES: SubscriptionTemplate[] = [
   {
-    name: '日本节点 ($6/月)',
-    icon: 'Globe',
+    name: '海外云服务器 ($6/月)',
+    icon: 'Server',
     color: '#6E7FE0',
     billingMode: 'fixed',
     defaultAmount: 6,
     currency: 'USD',
     cycle: 'monthly',
-    note: '从日本节点预充值余额自动扣款',
+    note: '从云服务器预充值余额自动扣款',
     defaultPaymentMethodId: 'pm_bal_jp_node',
   },
   {
