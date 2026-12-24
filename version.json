@@ -1,9 +1,9 @@
 {
-    "version":  "1.6.0",
+    "version":  "1.6.1",
     "versionCode":  6,
     "minNativeCode":  6,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.0/web-bundle-v1.6.0.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.0/zhouyueji-v1.6.0.apk",
-    "notes":  "1. 锁定二级界面背景滚动：打开任何弹窗/二级页时主界面绝不跟着滑动\n2. 存钱小金库新增「每周/每月定存目标」与「预期心愿总目标（如买苹果手机 ¥10000）」及预计达成周期\n3. 余额管理支持充值标注支付方式、修改账户名称与删除，全软件所有删除动作均接入二次确认弹窗\n4. 统计看板支持点击总支出、日常/扣费拆分、趋势柱子与分类项直接查看具体支出明细\n5. 修复统计看板柱状图日期越界与底部加号压边线问题，全面优化边框留白\n6. 「每月扣费」更名为「自动扣费 / 自动扣费与用量管理」，示例统一改为「云服务器」",
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.1/web-bundle-v1.6.1.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.1/zhouyueji-v1.6.1.apk",
+    "notes":  "1. 余额管理编辑功能升级为与新增一致的完整表单（名称、余额、币种、一级渠道置顶、配色与图标）；2. 重构为固定顶底栏外壳，一眼看全的内容不滚动，二级弹窗仅内部列表区按需滚动；3. 彻底锁定所有次级弹窗/遮罩层的滚动穿透，操作二级界面不再带动主界面；4. 每周花销默认自然周，新增临时自定义时间区间筛选（切换页面或重进自动恢复默认自然周）。",
     "publishedAt":  "2026-12-25"
 }

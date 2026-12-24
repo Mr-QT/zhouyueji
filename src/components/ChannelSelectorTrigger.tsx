@@ -63,13 +63,13 @@ export const ChannelSelectorTrigger: React.FC<Props> = ({
       {open && (
         <div
           onClick={() => setOpen(false)}
-          className="fixed inset-0 z-[65] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[65] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[82vh] flex flex-col"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-bold">选择支付 / 扣款渠道</h3>
                 <p className="text-[11px] text-[var(--text-secondary)]">
@@ -85,7 +85,7 @@ export const ChannelSelectorTrigger: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-4 pr-0.5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-4 pr-0.5">
               {/* Primary Channels (校园卡 + Direct Payment Channels) */}
               <div className="space-y-2">
                 <div className="text-xs font-bold text-[var(--text-secondary)]">

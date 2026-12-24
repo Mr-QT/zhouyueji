@@ -267,7 +267,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -400,7 +400,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
 
         {/* Tab 1: Deposit Check-in */}
         {subTab === 'deposit' && (
-          <div className="flex-1 overflow-y-auto overscroll-contain space-y-3 pr-0.5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-3 pr-0.5">
             <div className="p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70 space-y-2.5">
               <div>
                 <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
@@ -516,7 +516,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
 
         {/* Tab 2: Period Goal (Weekly/Monthly) + Grand Target + Reverse Budget */}
         {subTab === 'planner' && (
-          <div className="flex-1 overflow-y-auto overscroll-contain space-y-3.5 pr-0.5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-3.5 pr-0.5">
             {/* Grand Target Box */}
             <div className="p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70 space-y-2.5">
               <div className="text-xs font-bold flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
@@ -670,7 +670,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
 
         {/* Tab 3: Scheduled System Notification Reminder */}
         {subTab === 'reminder' && (
-          <div className="flex-1 overflow-y-auto overscroll-contain space-y-3.5 pr-0.5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-3.5 pr-0.5">
             <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70">
               <div className="min-w-0">
                 <div className="text-xs font-bold">开启手机系统定时通知</div>

@@ -48,7 +48,7 @@ export const UpdateModal: React.FC<Props> = ({ release, onClose }) => {
       onClick={() => {
         if (!isBusy) onClose();
       }}
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-5 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-5 backdrop-blur-[2px] touch-none"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -84,7 +84,7 @@ export const UpdateModal: React.FC<Props> = ({ release, onClose }) => {
         </div>
 
         {/* Changelog Box */}
-        <div className="rounded-2xl bg-[var(--bg-subtle)] p-3.5 max-h-40 overflow-y-auto space-y-1">
+        <div className="rounded-2xl bg-[var(--bg-subtle)] p-3.5 max-h-40 overflow-y-auto overscroll-contain touch-pan-y space-y-1">
           <div className="text-[11px] font-bold text-[var(--text-secondary)]">更新内容：</div>
           <div className="text-xs leading-relaxed whitespace-pre-line text-[var(--text-primary)]">
             {release.notes}

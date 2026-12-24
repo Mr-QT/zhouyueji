@@ -298,9 +298,9 @@ export const AnalyticsTab: React.FC<Props> = ({
   const circumference = 2 * Math.PI * radius;
 
   return (
-    <div className="pb-28 px-4 pt-3 space-y-4">
-      {/* Top Header & Week/Month Scope Toggle */}
-      <div className="flex items-center justify-between">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* Fixed Top Header & Week/Month Scope Toggle */}
+      <div className="shrink-0 px-4 pt-3 pb-2.5 flex items-center justify-between bg-[var(--bg-page)]">
         <h1 className="text-xl font-bold tracking-tight">统计看板</h1>
         <div className="flex rounded-full bg-[var(--bg-card)] border border-[var(--border-soft)] p-1 shadow-2xs">
           <button
@@ -325,6 +325,9 @@ export const AnalyticsTab: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {/* Independent Scrollable Content */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 pb-6 space-y-4">
 
       {/* Period Navigator & Actual/Amortized Mode Switcher */}
       <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 shadow-xs space-y-4">
@@ -724,11 +727,12 @@ export const AnalyticsTab: React.FC<Props> = ({
           </div>
         )}
       </div>
+      </div>
       {/* Drilldown Expense Details Sheet */}
       {drilldown && (
         <div
           onClick={() => setDrilldown(null)}
-          className="fixed inset-0 z-[56] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[56] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -750,7 +754,7 @@ export const AnalyticsTab: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto overscroll-contain space-y-2 pr-0.5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-2 pr-0.5">
               {drilldown.items.length === 0 ? (
                 <div className="text-center py-8 text-xs text-[var(--text-secondary)]">
                   暂无具体流水记录

@@ -44,7 +44,7 @@ import { BudgetModal } from './components/BudgetModal';
 import { DailyAllowanceModal } from './components/DailyAllowanceModal';
 import { ConfirmDialog, ConfirmState } from './components/ConfirmDialog';
 import { checkAppUpdate, ReleaseCheckResult } from './utils/updater';
-import { popTopBackHandler } from './utils/backStack';
+import { popTopBackHandler, subscribeBackStackDepth } from './utils/backStack';
 
 declare global {
   interface Window {
@@ -73,6 +73,9 @@ export const App: React.FC = () => {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [syncingDeepSeek, setSyncingDeepSeek] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+  const [modalDepth, setModalDepth] = useState(0);
+
+  useEffect(() => subscribeBackStackDepth(setModalDepth), []);
 
   const lastRootBackTimeRef = useRef<number>(0);
   const activeTabRef = useRef<ActiveTab>(activeTab);
@@ -289,14 +292,40 @@ export const App: React.FC = () => {
     showToast(`已通过「${sourceChannelName}」充值入池（不占用周预算）`);
   };
 
-  const handleRenameBalanceAccount = (accountId: string, newName: string) => {
+  const handleUpdateBalanceAccount = (
+    accountId: string,
+    patch: Omit<BalanceAccount, 'id' | 'logs'>
+  ) => {
     setData((prev) => ({
       ...prev,
-      balanceAccounts: prev.balanceAccounts.map((acc) =>
-        acc.id === accountId ? { ...acc, name: newName } : acc
-      ),
+      balanceAccounts: prev.balanceAccounts.map((acc) => {
+        if (acc.id !== accountId) return acc;
+        const nextBal = Number(patch.balance.toFixed(2));
+        const diff = Number((nextBal - acc.balance).toFixed(2));
+        const nextLogs =
+          diff !== 0
+            ? [
+                {
+                  id: `blog_edit_${Date.now().toString(36)}`,
+                  type: 'adjust' as const,
+                  amount: diff,
+                  balanceAfter: nextBal,
+                  date: formatDateYMD(new Date()),
+                  note: '编辑账户信息并调整余额',
+                  createdAt: Date.now(),
+                },
+                ...acc.logs,
+              ].slice(0, 120)
+            : acc.logs;
+        return {
+          ...acc,
+          ...patch,
+          balance: nextBal,
+          logs: nextLogs,
+        };
+      }),
     }));
-    showToast(`账户已更名为「${newName}」`);
+    showToast(`余额账户「${patch.name}」已更新`);
   };
 
   const handleCalibrateBalance = (accountId: string, newNativeBalance: number) => {
@@ -644,7 +673,7 @@ export const App: React.FC = () => {
       : 0;
 
   return (
-    <div className="min-h-screen max-w-md mx-auto bg-[var(--bg-page)] text-[var(--text-primary)] relative">
+    <div className="h-dvh max-w-md mx-auto bg-[var(--bg-page)] text-[var(--text-primary)] relative flex flex-col overflow-hidden">
       {/* Toast Notification */}
       {toast && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[80] px-4 py-2 rounded-full bg-[#1E2433] dark:bg-white text-white dark:text-[#1E2433] text-xs font-semibold shadow-lg max-w-[90vw] truncate">
@@ -652,8 +681,13 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Main Views */}
-      {activeTab === 'weekly' && (
+      {/* Main Views (Fixed App Shell: Header & Bottom Bar never scroll; locked when any modal is open) */}
+      <main
+        className={`flex-1 min-h-0 flex flex-col overflow-hidden ${
+          modalDepth > 0 ? 'pointer-events-none select-none' : ''
+        }`}
+      >
+        {activeTab === 'weekly' && (
         <WeeklyTab
           data={data}
           weekAnchor={weekAnchor}
@@ -705,7 +739,7 @@ export const App: React.FC = () => {
           data={data}
           onRechargeBalance={handleRechargeBalance}
           onCalibrateBalance={handleCalibrateBalance}
-          onRenameBalanceAccount={handleRenameBalanceAccount}
+          onUpdateBalanceAccount={handleUpdateBalanceAccount}
           onAddBalanceAccount={handleAddBalanceAccount}
           onDeleteBalanceAccount={handleDeleteBalanceAccount}
           onSaveDeepSeekKeyAndSync={handleSaveDeepSeekKeyAndSync}
@@ -725,9 +759,14 @@ export const App: React.FC = () => {
           onOpenBudgetSettings={() => setIsBudgetModalOpen(true)}
         />
       )}
+      </main>
 
-      {/* Bottom Tab Bar: 每周花销 | 每月扣费 | [+] | 余额管理 | 周月统计 */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-card)]/95 backdrop-blur-md border-t border-[var(--border-soft)]">
+      {/* Bottom Tab Bar: Fixed inside App Shell (shrink-0, never scrolls) */}
+      <nav
+        className={`shrink-0 z-40 bg-[var(--bg-card)]/95 backdrop-blur-md border-t border-[var(--border-soft)] ${
+          modalDepth > 0 ? 'pointer-events-none' : ''
+        }`}
+      >
         <div className="max-w-md mx-auto grid grid-cols-5 items-center h-16 px-2">
           <button
             onClick={() => setActiveTab('weekly')}

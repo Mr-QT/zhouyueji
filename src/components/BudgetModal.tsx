@@ -129,13 +129,13 @@ export const BudgetModal: React.FC<Props> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-3.5 max-h-[90vh] flex flex-col"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 shrink-0">
           <div>
             <h3 className="text-base font-bold">周预算与分类额度分配</h3>
             <p className="text-[11px] text-[var(--text-secondary)]">
@@ -151,7 +151,7 @@ export const BudgetModal: React.FC<Props> = ({
         </div>
 
         {/* Weekly & Monthly Total Inputs */}
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2.5 shrink-0">
           <div>
             <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
               每周日常总预算上限 (¥)
@@ -179,7 +179,7 @@ export const BudgetModal: React.FC<Props> = ({
         </div>
 
         {/* Smart Meal-First Auto-Allocate Bar */}
-        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[var(--accent)]/10 text-xs">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[var(--accent)]/10 text-xs shrink-0">
           <div className="min-w-0">
             <span className="font-bold text-[var(--accent)]">
               分类合计：{formatMoney(totalAllocated, 'CNY', false)} / {formatMoney(weeklyCap, 'CNY', false)}
@@ -198,8 +198,8 @@ export const BudgetModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Category Budget Rows */}
-        <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+        {/* Category Budget Rows (ONLY this area scrolls!) */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-2 pr-0.5">
           {expenseCategories.map((cat) => {
             const isAutoOther = cat.id === 'exp_other';
             const val = isAutoOther ? autoOtherRemainder : catBudgets[cat.id] || 0;

@@ -153,9 +153,9 @@ export const SettingsModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-page)]">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-page)] overflow-hidden touch-none">
       {/* Top Bar */}
-      <div className="px-4 py-3.5 bg-[var(--bg-card)] border-b border-[var(--border-soft)] flex items-center justify-between">
+      <div className="shrink-0 px-4 py-3.5 bg-[var(--bg-card)] border-b border-[var(--border-soft)] flex items-center justify-between">
         <div>
           <h2 className="text-base font-bold">设置与数据备份</h2>
           <p className="text-[11px] text-[var(--text-secondary)]">
@@ -170,7 +170,7 @@ export const SettingsModal: React.FC<Props> = ({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 pb-10 space-y-4 max-w-md mx-auto w-full">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 pb-10 space-y-4 max-w-md mx-auto w-full">
         {/* In-App Version & GitHub Cloud Update Card */}
         <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -361,13 +361,13 @@ export const SettingsModal: React.FC<Props> = ({
       {activeSheet === 'categories' && (
         <div
           onClick={() => setActiveSheet('none')}
-          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-3.5 max-h-[90vh] flex flex-col"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between shrink-0">
               <h3 className="text-base font-bold">收支分类管理</h3>
               <button
                 onClick={() => setActiveSheet('none')}
@@ -447,7 +447,7 @@ export const SettingsModal: React.FC<Props> = ({
                 <div className="text-[10px] text-[var(--text-secondary)] mb-1">
                   点击选择图标（共 {SELECTABLE_ICONS.length} 款，上下滑动查看更多）：
                 </div>
-                <div className="grid grid-cols-8 gap-1.5 max-h-28 overflow-y-auto pr-0.5">
+                <div className="grid grid-cols-8 gap-1.5 max-h-28 overflow-y-auto overscroll-contain touch-pan-y pr-0.5">
                   {SELECTABLE_ICONS.map((ic) => (
                     <button
                       key={ic}
@@ -467,7 +467,7 @@ export const SettingsModal: React.FC<Props> = ({
             </div>
 
             {/* Existing Categories List */}
-            <div className="flex-1 overflow-y-auto space-y-1.5 pr-0.5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-1.5 pr-0.5">
               {data.categories
                 .filter((c) => c.type === catTabType)
                 .map((cat) => (
@@ -504,13 +504,13 @@ export const SettingsModal: React.FC<Props> = ({
       {activeSheet === 'payments' && (
         <div
           onClick={() => setActiveSheet('none')}
-          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[82vh] flex flex-col"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-bold">常规直付渠道管理</h3>
                 <p className="text-[11px] text-[var(--text-secondary)]">
@@ -555,7 +555,7 @@ export const SettingsModal: React.FC<Props> = ({
               ))}
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-2 pr-0.5">
               {data.paymentMethods.map((pm) => (
                 <div
                   key={pm.id}

@@ -434,9 +434,9 @@ export const SubscriptionsTab: React.FC<Props> = ({
   };
 
   return (
-    <div className="pb-28 px-4 pt-3 space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* Fixed Header */}
+      <div className="shrink-0 px-4 pt-3 pb-2.5 flex items-center justify-between gap-2 bg-[var(--bg-page)]">
         <div className="min-w-0">
           <h1 className="text-xl font-bold tracking-tight">自动扣费与用量管理</h1>
           <p className="text-xs text-[var(--text-secondary)] truncate">
@@ -459,6 +459,9 @@ export const SubscriptionsTab: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {/* Independent Scrollable Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 pb-6 space-y-4">
 
       {/* Summary Hero Card */}
       <div className="rounded-3xl bg-gradient-to-br from-[#5B6EE1] to-[#7B8CE8] text-white p-5 shadow-md space-y-4">
@@ -849,10 +852,11 @@ export const SubscriptionsTab: React.FC<Props> = ({
       )}
 
       {/* DeepSeek API Key Configuration Modal */}
+      </div>
       {isDeepSeekModalOpen && (
         <div
           onClick={() => setIsDeepSeekModalOpen(false)}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px] touch-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -896,7 +900,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       {settlingSub && (
         <div
           onClick={() => setSettlingSub(null)}
-          className="fixed inset-0 z-[57] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[57] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1021,13 +1025,13 @@ export const SubscriptionsTab: React.FC<Props> = ({
       {isModalOpen && (
         <div
           onClick={() => setIsModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[90vh] flex flex-col"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between shrink-0">
               <h3 className="text-base font-bold">{editingSub ? '编辑周期项目' : '新增订阅 / 按量费用'}</h3>
               <div className="flex items-center gap-1.5">
                 {editingSub && (
@@ -1057,6 +1061,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
               </div>
             </div>
 
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-4 pr-0.5">
             <div className="grid grid-cols-2 rounded-2xl bg-[var(--bg-subtle)] p-1 text-xs">
               <button
                 onClick={() => setBillingMode('fixed')}
@@ -1311,11 +1316,12 @@ export const SubscriptionsTab: React.FC<Props> = ({
               placeholder="备注说明"
               className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs outline-none"
             />
+            </div>
 
             <button
               onClick={handleSaveSub}
               disabled={!name.trim() || (billingMode === 'fixed' && !parseFloat(amountStr))}
-              className="w-full py-3 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white font-bold text-sm shadow-md active:scale-98 transition-all"
+              className="w-full py-3 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white font-bold text-sm shadow-md active:scale-98 transition-all shrink-0"
             >
               {editingSub ? '保存修改' : billingMode === 'variable' ? '添加按量浮动项目' : '添加固定订阅'}
             </button>
@@ -1327,7 +1333,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       {isRateModalOpen && (
         <div
           onClick={() => setIsRateModalOpen(false)}
-          className="fixed inset-0 z-[56] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[56] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px] touch-none"
         >
           <div
             onClick={(e) => e.stopPropagation()}

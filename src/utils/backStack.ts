@@ -1,22 +1,29 @@
 import { useEffect, useRef } from 'react';
 
 type BackCloseFn = () => void;
+type StackListener = (depth: number) => void;
 
 const stack: { id: number; fn: BackCloseFn }[] = [];
+const listeners = new Set<StackListener>();
 let nextId = 1;
 
-function syncBodyScrollLock(): void {
-  if (typeof document === 'undefined') return;
-  const locked = stack.length > 0;
-  document.documentElement.style.overflow = locked ? 'hidden' : '';
-  document.body.style.overflow = locked ? 'hidden' : '';
-  document.body.style.touchAction = locked ? 'none' : '';
+function notifyListeners(): void {
+  const depth = stack.length;
+  listeners.forEach((l) => l(depth));
+}
+
+export function subscribeBackStackDepth(fn: StackListener): () => void {
+  listeners.add(fn);
+  fn(stack.length);
+  return () => {
+    listeners.delete(fn);
+  };
 }
 
 export function pushBackHandler(fn: BackCloseFn): number {
   const id = nextId++;
   stack.push({ id, fn });
-  syncBodyScrollLock();
+  notifyListeners();
   return id;
 }
 
@@ -25,22 +32,17 @@ export function removeBackHandler(id: number): void {
   if (idx !== -1) {
     stack.splice(idx, 1);
   }
-  syncBodyScrollLock();
+  notifyListeners();
 }
 
-/** Pops and invokes the topmost modal/drawer close handler. Returns true if a layer handled it. */
 export function popTopBackHandler(): boolean {
   if (stack.length === 0) return false;
   const top = stack.pop()!;
-  syncBodyScrollLock();
+  notifyListeners();
   top.fn();
   return true;
 }
 
-/**
- * Registers a modal/sheet/sub-view on the Android Back LIFO stack while `isOpen` is true.
- * Also locks main-page background scrolling so swiping inside a secondary view NEVER moves the main page.
- */
 export function useBackClose(isOpen: boolean, onClose: () => void): void {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;

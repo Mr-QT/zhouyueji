@@ -90,13 +90,13 @@ export const DailyAllowanceModal: React.FC<Props> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px] touch-none"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[88vh] flex flex-col"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-9 h-9 rounded-2xl bg-[var(--accent)]/12 text-[var(--accent)] flex items-center justify-center shrink-0">
               <CalendarClock className="w-5 h-5" />
@@ -126,7 +126,7 @@ export const DailyAllowanceModal: React.FC<Props> = ({
         </div>
 
         {/* Hero Daily Allowance Banner */}
-        <div className="rounded-2xl bg-gradient-to-br from-[#5B6EE1] to-[#7B8CE8] text-white p-4 flex items-center justify-between">
+        <div className="rounded-2xl bg-gradient-to-br from-[#5B6EE1] to-[#7B8CE8] text-white p-4 flex items-center justify-between shrink-0">
           <div>
             <div className="text-[11px] text-white/80">接下来每天平均还能花</div>
             <div className="text-2xl font-extrabold mt-0.5">
@@ -142,12 +142,12 @@ export const DailyAllowanceModal: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="text-xs font-bold text-[var(--text-secondary)]">
+        <div className="text-xs font-bold text-[var(--text-secondary)] shrink-0">
           各部分每日可用明细（餐饮优先保障）
         </div>
 
         {/* Category Per-Day Allowance List */}
-        <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-2.5 pr-0.5">
           {categoryBreakdown.map(({ cat, limit, spent, rem, perDay, over, pct }) => (
             <div
               key={cat.id}

@@ -27,16 +27,18 @@
   box-sizing: border-box;
 }
 
-html, body {
+html, body, #root {
   margin: 0;
   padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
   background-color: var(--bg-page);
   color: var(--text-primary);
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
-  overscroll-behavior-y: none;
+  overscroll-behavior: none;
 }
 
-/* Hide scrollbars while keeping smooth scroll */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

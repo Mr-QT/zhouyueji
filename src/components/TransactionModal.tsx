@@ -135,7 +135,7 @@ export const TransactionModal: React.FC<Props> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[55] flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fadeIn"
+      className="fixed inset-0 z-[55] flex items-end justify-center bg-black/45 backdrop-blur-[2px] animate-fadeIn touch-none"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -230,7 +230,7 @@ export const TransactionModal: React.FC<Props> = ({
         </div>
 
         {/* Category Grid */}
-        <div className="px-5 py-2 overflow-y-auto max-h-44 no-scrollbar">
+        <div className="px-5 py-2 overflow-y-auto overscroll-contain touch-pan-y max-h-44 no-scrollbar">
           <div className="grid grid-cols-5 gap-y-3 gap-x-2">
             {filteredCats.map((cat) => {
               const active = cat.id === categoryId;
