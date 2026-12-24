@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X, Search, Filter } from 'lucide-react';
 import { AppData, Transaction } from '../types';
-import { formatMoney } from '../utils/dateAndMoney';
+import { formatMoney, getUnifiedChannels } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 
@@ -20,14 +20,18 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
   useBackClose(isOpen, onClose);
 
   const catMap = useMemo(() => {
-    const m = new Map(data.categories.map((c) => [c.id, c]));
-    return m;
+    return new Map(data.categories.map((c) => [c.id, c]));
   }, [data.categories]);
 
-  const pmMap = useMemo(() => {
-    const m = new Map(data.paymentMethods.map((p) => [p.id, p]));
-    return m;
-  }, [data.paymentMethods]);
+  const { allMap: channelMap, primaryList, secondaryBalanceList } = useMemo(
+    () => getUnifiedChannels(data.paymentMethods, data.balanceAccounts),
+    [data.paymentMethods, data.balanceAccounts]
+  );
+
+  const allChannels = useMemo(
+    () => [...primaryList, ...secondaryBalanceList],
+    [primaryList, secondaryBalanceList]
+  );
 
   const results = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
@@ -39,7 +43,7 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
         if (kw) {
           const catName = catMap.get(tx.categoryId)?.name.toLowerCase() || '';
           const pmName = tx.paymentMethodId
-            ? pmMap.get(tx.paymentMethodId)?.name.toLowerCase() || ''
+            ? channelMap.get(tx.paymentMethodId)?.name.toLowerCase() || ''
             : '';
           const matchNote = tx.note.toLowerCase().includes(kw);
           const matchAmount = String(tx.amount).includes(kw);
@@ -50,7 +54,7 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
         return true;
       })
       .sort((a, b) => (b.date === a.date ? b.createdAt - a.createdAt : b.date.localeCompare(a.date)));
-  }, [data.transactions, keyword, typeFilter, catFilter, pmFilter, catMap, pmMap]);
+  }, [data.transactions, keyword, typeFilter, catFilter, pmFilter, catMap, channelMap]);
 
   const summary = useMemo(() => {
     let exp = 0;
@@ -69,25 +73,25 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
       {/* Top Search Bar */}
       <div className="px-4 pt-4 pb-3 bg-[var(--bg-card)] border-b border-[var(--border-soft)] space-y-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex-1 flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)]">
+          <div className="flex-1 min-w-0 flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)]">
             <Search className="w-4 h-4 text-[var(--accent)] shrink-0" />
             <input
               type="text"
               autoFocus
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              placeholder="搜备注关键词、分类、金额（如：火锅、Gemini）"
-              className="w-full bg-transparent text-xs outline-none"
+              placeholder="搜备注、分类、渠道（如：校园卡、猪脚饭）"
+              className="w-full min-w-0 bg-transparent text-xs outline-none"
             />
             {keyword && (
-              <button onClick={() => setKeyword('')} className="text-[var(--text-secondary)]">
+              <button onClick={() => setKeyword('')} className="text-[var(--text-secondary)] shrink-0">
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
           <button
             onClick={onClose}
-            className="px-3 py-2 text-xs font-semibold text-[var(--text-secondary)]"
+            className="px-2.5 py-2 text-xs font-semibold text-[var(--text-secondary)] shrink-0 whitespace-nowrap"
           >
             关闭
           </button>
@@ -99,7 +103,7 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as 'all' | 'expense' | 'income')}
-            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none"
+            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none shrink-0"
           >
             <option value="all">全部收支</option>
             <option value="expense">仅看花销</option>
@@ -109,7 +113,7 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
           <select
             value={catFilter}
             onChange={(e) => setCatFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none"
+            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none shrink-0"
           >
             <option value="all">全部分类</option>
             {data.categories.map((c) => (
@@ -123,10 +127,10 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
           <select
             value={pmFilter}
             onChange={(e) => setPmFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none"
+            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none shrink-0"
           >
-            <option value="all">全部支付渠道</option>
-            {data.paymentMethods.map((p) => (
+            <option value="all">全部渠道</option>
+            {allChannels.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
@@ -134,13 +138,16 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
           </select>
         </div>
 
-        {/* Live Filtered Summary */}
         <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] pt-1">
           <span>共找到 {results.length} 笔记录</span>
           <div className="flex items-center gap-3">
-            <span>支出合计 <strong className="text-[var(--text-primary)]">{formatMoney(summary.exp)}</strong></span>
+            <span>
+              支出合计 <strong className="text-[var(--text-primary)]">{formatMoney(summary.exp)}</strong>
+            </span>
             {summary.inc > 0 && (
-              <span>收入合计 <strong className="text-emerald-600">{formatMoney(summary.inc)}</strong></span>
+              <span>
+                收入合计 <strong className="text-emerald-600">{formatMoney(summary.inc)}</strong>
+              </span>
             )}
           </div>
         </div>
@@ -155,13 +162,11 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
         ) : (
           results.map((tx) => {
             const cat = catMap.get(tx.categoryId);
-            const pm = tx.paymentMethodId ? pmMap.get(tx.paymentMethodId) : undefined;
+            const ch = tx.paymentMethodId ? channelMap.get(tx.paymentMethodId) : undefined;
             return (
               <button
                 key={tx.id}
-                onClick={() => {
-                  onEditTx(tx);
-                }}
+                onClick={() => onEditTx(tx)}
                 className="w-full p-3.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] flex items-center justify-between text-left"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -172,14 +177,14 @@ export const SearchModal: React.FC<Props> = ({ isOpen, onClose, data, onEditTx }
                     <DynamicIcon name={cat?.icon || 'MoreHorizontal'} className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-xs font-bold truncate">{cat?.name || '分类'}</span>
-                      {pm && (
+                      {ch && (
                         <span
-                          className="px-1.5 py-0.5 rounded text-[10px] font-medium"
-                          style={{ backgroundColor: `${pm.color}1C`, color: pm.color }}
+                          className="px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0"
+                          style={{ backgroundColor: `${ch.color}1C`, color: ch.color }}
                         >
-                          {pm.name}
+                          {ch.name}
                         </span>
                       )}
                     </div>

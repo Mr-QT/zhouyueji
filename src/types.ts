@@ -19,12 +19,45 @@ export interface Category {
   icon: string;
   color: string;
   isSystem?: boolean;
+  defaultChannelId?: string;
 }
 
 export interface PaymentMethod {
   id: string;
   name: string;
   color: string;
+  icon?: string;
+  /** If linked to a prepaid BalanceAccount, paying with this channel deducts from that balance pool */
+  linkedBalanceId?: string;
+}
+
+export interface BalanceLog {
+  id: string;
+  type: 'recharge' | 'deduct' | 'adjust' | 'api_sync';
+  amount: number; // Positive for recharge, negative for deduct (in account currency)
+  balanceAfter: number;
+  date: string;
+  note: string;
+  createdAt: number;
+}
+
+export interface BalanceAccount {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  currency: CurrencyCode;
+  balance: number;
+  /** If true (like 校园卡), pinned directly at top level of payment selector in addition to Balance tab */
+  pinnedTopLevel?: boolean;
+  provider?: 'standard' | 'deepseek_api' | 'scu_net';
+  // DeepSeek Open Platform fields
+  apiKey?: string;
+  grantedBalance?: number;
+  toppedUpBalance?: number;
+  lastSyncedBalance?: number;
+  lastSyncTime?: string;
+  logs: BalanceLog[];
 }
 
 export interface Transaction {
@@ -37,8 +70,11 @@ export interface Transaction {
   date: string; // YYYY-MM-DD
   note: string;
   paymentMethodId?: string;
+  /** Bookkeeping link for reversible balance deduction on edit/delete */
+  deductedBalanceId?: string;
+  deductedNativeAmount?: number;
   subscriptionId?: string;
-  billingPeriodKey?: string; // e.g., sub_123_2026-12
+  billingPeriodKey?: string;
   createdAt: number;
 }
 
@@ -47,28 +83,27 @@ export interface SubscriptionItem {
   name: string;
   icon: string;
   color: string;
-  billingMode?: SubscriptionBillingMode; // 'fixed' (default) or 'variable' (usage-based like SCU network)
-  amount: number; // Fixed fee, or estimated monthly reference for 'variable'
+  billingMode?: SubscriptionBillingMode;
+  amount: number;
   currency: CurrencyCode;
   cycle: BillingCycle;
-  billingDay: number; // 1-31
-  startMonth: string; // YYYY-MM
+  billingDay: number;
+  startMonth: string;
   paymentMethodId?: string;
   categoryId: string;
   status: SubscriptionStatus;
   note: string;
-  // Variable / Usage-based extra fields (e.g. SCU campus network)
   portalUrl?: string;
-  freeQuota?: number; // e.g., 90 hours free
-  unitPrice?: number; // e.g., 0.2 CNY per hour
-  unitName?: string;  // e.g., '小时' | '度' | 'GB'
+  freeQuota?: number;
+  unitPrice?: number;
+  unitName?: string;
   createdAt: number;
 }
 
 export interface BudgetConfig {
-  weeklyTotal: number; // 0 means unset
-  monthlyTotal: number; // 0 means unset
-  categoryWeekly: Record<string, number>; // categoryId -> weekly budget in CNY
+  weeklyTotal: number;
+  monthlyTotal: number;
+  categoryWeekly: Record<string, number>;
 }
 
 export interface ExchangeRateConfig {
@@ -80,7 +115,7 @@ export interface ExchangeRateConfig {
 export interface SavingsRecord {
   id: string;
   amount: number;
-  date: string; // YYYY-MM-DD
+  date: string;
   note: string;
   createdAt: number;
 }
@@ -88,10 +123,10 @@ export interface SavingsRecord {
 export interface SavingsReminderConfig {
   enabled: boolean;
   mode: 'monthly' | 'weekly';
-  dayOfMonth: number; // 1..31
-  dayOfWeek: number;  // 1=Mon .. 7=Sun
-  hour: number;       // 0..23
-  minute: number;     // 0..59
+  dayOfMonth: number;
+  dayOfWeek: number;
+  hour: number;
+  minute: number;
 }
 
 export interface SavingsConfig {
@@ -105,8 +140,10 @@ export interface AppData {
   version: number;
   theme: ThemeMode;
   monthlyCalcMode: MonthlyCalcMode;
+  lastPaymentMethodId: string;
   categories: Category[];
   paymentMethods: PaymentMethod[];
+  balanceAccounts: BalanceAccount[];
   transactions: Transaction[];
   subscriptions: SubscriptionItem[];
   budgets: BudgetConfig;
@@ -124,6 +161,7 @@ export interface SubscriptionTemplate {
   currency: CurrencyCode;
   cycle: BillingCycle;
   note: string;
+  defaultPaymentMethodId?: string;
   portalUrl?: string;
   freeQuota?: number;
   unitPrice?: number;

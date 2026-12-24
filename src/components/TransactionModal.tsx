@@ -1,15 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { X, Trash2, Calendar, Tag, CreditCard, FileText } from 'lucide-react';
-import { Category, PaymentMethod, Transaction, TransactionType } from '../types';
-import { formatDateYMD } from '../utils/dateAndMoney';
+import { X, Trash2, Calendar, FileText } from 'lucide-react';
+import { BalanceAccount, Category, PaymentMethod, Transaction, TransactionType } from '../types';
+import { formatDateYMD, triggerKeyHaptic } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
+import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   categories: Category[];
   paymentMethods: PaymentMethod[];
+  balanceAccounts: BalanceAccount[];
+  lastPaymentMethodId: string;
   editingTx: Transaction | null;
   onSave: (tx: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string) => void;
   onDelete?: (id: string) => void;
@@ -20,16 +23,18 @@ export const TransactionModal: React.FC<Props> = ({
   onClose,
   categories,
   paymentMethods,
+  balanceAccounts,
+  lastPaymentMethodId,
   editingTx,
   onSave,
   onDelete,
 }) => {
   const [type, setType] = useState<TransactionType>('expense');
   const [amountStr, setAmountStr] = useState<string>('');
-  const [categoryId, setCategoryId] = useState<string>('exp_lunch');
+  const [categoryId, setCategoryId] = useState<string>('exp_breakfast');
   const [date, setDate] = useState<string>(formatDateYMD(new Date()));
   const [note, setNote] = useState<string>('');
-  const [paymentMethodId, setPaymentMethodId] = useState<string>('pm_wechat');
+  const [paymentMethodId, setPaymentMethodId] = useState<string>(lastPaymentMethodId || 'pm_bal_campus');
 
   const filteredCats = categories.filter((c) => c.type === type);
   useBackClose(isOpen, onClose);
@@ -42,25 +47,36 @@ export const TransactionModal: React.FC<Props> = ({
       setCategoryId(editingTx.categoryId);
       setDate(editingTx.date);
       setNote(editingTx.note || '');
-      setPaymentMethodId(editingTx.paymentMethodId || '');
+      setPaymentMethodId(editingTx.paymentMethodId || lastPaymentMethodId || 'pm_bal_campus');
     } else {
       setType('expense');
       setAmountStr('');
-      const defaultExp = categories.find((c) => c.type === 'expense')?.id || 'exp_lunch';
+      const defaultExp = categories.find((c) => c.type === 'expense')?.id || 'exp_breakfast';
       setCategoryId(defaultExp);
       setDate(formatDateYMD(new Date()));
       setNote('');
-      setPaymentMethodId(paymentMethods[0]?.id || '');
+      setPaymentMethodId(lastPaymentMethodId || 'pm_bal_campus');
     }
-  }, [isOpen, editingTx, categories, paymentMethods]);
+  }, [isOpen, editingTx, categories, lastPaymentMethodId]);
 
   const handleTypeSwitch = (nextType: TransactionType) => {
+    triggerKeyHaptic();
     setType(nextType);
     const first = categories.find((c) => c.type === nextType);
     if (first) setCategoryId(first.id);
   };
 
+  const handleSelectCategory = (cat: Category) => {
+    triggerKeyHaptic();
+    setCategoryId(cat.id);
+    // If user picks a category with an explicit default channel (e.g. 洗浴热水 -> 校园卡) during new entry
+    if (!editingTx && cat.defaultChannelId) {
+      setPaymentMethodId(cat.defaultChannelId);
+    }
+  };
+
   const handleKeyTap = (key: string) => {
+    triggerKeyHaptic();
     if (key === 'BACK') {
       setAmountStr((prev) => prev.slice(0, -1));
       return;
@@ -74,7 +90,6 @@ export const TransactionModal: React.FC<Props> = ({
       setAmountStr((prev) => (prev === '' ? '0.' : prev + '.'));
       return;
     }
-    // Limit to 2 decimal places & max 7 integer digits
     if (amountStr.includes('.')) {
       const [, dec] = amountStr.split('.');
       if (dec && dec.length >= 2) return;
@@ -89,6 +104,7 @@ export const TransactionModal: React.FC<Props> = ({
   };
 
   const handleSubmit = () => {
+    triggerKeyHaptic();
     const val = parseFloat(amountStr);
     if (isNaN(val) || val <= 0) return;
     onSave(
@@ -126,6 +142,7 @@ export const TransactionModal: React.FC<Props> = ({
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
           <div className="flex rounded-full bg-[var(--bg-subtle)] p-1">
             <button
+              type="button"
               onClick={() => handleTypeSwitch('expense')}
               className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-all ${
                 type === 'expense'
@@ -136,6 +153,7 @@ export const TransactionModal: React.FC<Props> = ({
               花销
             </button>
             <button
+              type="button"
               onClick={() => handleTypeSwitch('income')}
               className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-all ${
                 type === 'income'
@@ -150,6 +168,7 @@ export const TransactionModal: React.FC<Props> = ({
           <div className="flex items-center gap-2">
             {editingTx && onDelete && (
               <button
+                type="button"
                 onClick={() => {
                   onDelete(editingTx.id);
                   onClose();
@@ -161,6 +180,7 @@ export const TransactionModal: React.FC<Props> = ({
               </button>
             )}
             <button
+              type="button"
               onClick={onClose}
               className="p-2 rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
             >
@@ -170,19 +190,19 @@ export const TransactionModal: React.FC<Props> = ({
         </div>
 
         {/* Amount Display Banner */}
-        <div className="mx-5 my-2 px-4 py-3 rounded-2xl bg-[var(--bg-subtle)] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-5 my-2 px-4 py-3 rounded-2xl bg-[var(--bg-subtle)] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             {selectedCat && (
               <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-xs"
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-xs shrink-0"
                 style={{ backgroundColor: selectedCat.color }}
               >
                 <DynamicIcon name={selectedCat.icon} className="w-5 h-5" />
               </div>
             )}
-            <span className="font-semibold text-sm">{selectedCat?.name || '选择分类'}</span>
+            <span className="font-semibold text-sm truncate">{selectedCat?.name || '选择分类'}</span>
           </div>
-          <div className="text-right">
+          <div className="text-right shrink-0">
             <span className="text-xs text-[var(--text-secondary)] mr-1">¥</span>
             <span
               className={`text-2xl font-bold tracking-tight ${
@@ -202,8 +222,9 @@ export const TransactionModal: React.FC<Props> = ({
               return (
                 <button
                   key={cat.id}
-                  onClick={() => setCategoryId(cat.id)}
-                  className="flex flex-col items-center gap-1 group"
+                  type="button"
+                  onClick={() => handleSelectCategory(cat)}
+                  className="flex flex-col items-center gap-1 min-w-0"
                 >
                   <div
                     className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-all ${
@@ -226,48 +247,31 @@ export const TransactionModal: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Date, Payment Tag & Note */}
+        {/* Date & Unified Channel Selector & Note */}
         <div className="px-5 py-2.5 space-y-2 border-t border-[var(--border-soft)]">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             {/* Date Picker */}
-            <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium cursor-pointer shrink-0">
-              <Calendar className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <label className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium cursor-pointer shrink-0">
+              <Calendar className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
               <input
                 type="date"
                 value={date}
                 onChange={(e) => e.target.value && setDate(e.target.value)}
-                className="bg-transparent outline-none text-xs text-[var(--text-primary)]"
+                className="bg-transparent outline-none text-xs text-[var(--text-primary)] w-[104px]"
               />
             </label>
 
-            {/* Payment Method Tag Selector */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-              <CreditCard className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0 ml-1" />
-              <button
-                onClick={() => setPaymentMethodId('')}
-                className={`px-2.5 py-1 rounded-lg text-xs whitespace-nowrap transition-all ${
-                  paymentMethodId === ''
-                    ? 'bg-[var(--accent)] text-white font-medium'
-                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-                }`}
-              >
-                不限渠道
-              </button>
-              {paymentMethods.map((pm) => (
-                <button
-                  key={pm.id}
-                  onClick={() => setPaymentMethodId(pm.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs whitespace-nowrap transition-all ${
-                    paymentMethodId === pm.id
-                      ? 'text-white font-medium shadow-xs'
-                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-                  }`}
-                  style={paymentMethodId === pm.id ? { backgroundColor: pm.color } : undefined}
-                >
-                  {pm.name}
-                </button>
-              ))}
-            </div>
+            {/* Unified Channel Selector (选择渠道 + current selected channel on right) */}
+            <ChannelSelectorTrigger
+              compact
+              selectedId={paymentMethodId}
+              onSelect={(id) => {
+                triggerKeyHaptic();
+                setPaymentMethodId(id);
+              }}
+              directMethods={paymentMethods}
+              balanceAccounts={balanceAccounts}
+            />
           </div>
 
           {/* Note input */}
@@ -277,17 +281,18 @@ export const TransactionModal: React.FC<Props> = ({
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="写点备注（如：和朋友吃火锅、买抽纸）..."
-              className="w-full bg-transparent text-xs outline-none text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+              placeholder="写点备注（如：食堂猪脚饭、寝室热水）..."
+              className="w-full min-w-0 bg-transparent text-xs outline-none text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
             />
           </div>
         </div>
 
-        {/* Fast Numpad */}
+        {/* Fast Numpad with System Keyboard Haptics */}
         <div className="grid grid-cols-4 gap-2 px-5 pt-1 pb-6 bg-[var(--bg-card)]">
           {['7', '8', '9', 'BACK', '4', '5', '6', 'CLEAR', '1', '2', '3'].map((k) => (
             <button
               key={k}
+              type="button"
               onClick={() => handleKeyTap(k)}
               className="h-12 rounded-2xl bg-[var(--bg-subtle)] active:scale-95 text-base font-semibold text-[var(--text-primary)] flex items-center justify-center transition-transform"
             >
@@ -295,6 +300,7 @@ export const TransactionModal: React.FC<Props> = ({
             </button>
           ))}
           <button
+            type="button"
             onClick={handleSubmit}
             disabled={!parseFloat(amountStr)}
             className="row-span-2 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white font-bold text-sm shadow-md active:scale-95 transition-all flex flex-col items-center justify-center"
@@ -303,12 +309,14 @@ export const TransactionModal: React.FC<Props> = ({
             <span className="text-[11px] font-normal opacity-85 mt-0.5">记一笔</span>
           </button>
           <button
+            type="button"
             onClick={() => handleKeyTap('0')}
             className="col-span-2 h-12 rounded-2xl bg-[var(--bg-subtle)] active:scale-95 text-base font-semibold text-[var(--text-primary)]"
           >
             0
           </button>
           <button
+            type="button"
             onClick={() => handleKeyTap('.')}
             className="h-12 rounded-2xl bg-[var(--bg-subtle)] active:scale-95 text-lg font-bold text-[var(--text-primary)]"
           >

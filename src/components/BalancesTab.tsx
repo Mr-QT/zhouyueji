@@ -1,0 +1,608 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Plus,
+  RefreshCw,
+  KeyRound,
+  History,
+  X,
+  Trash2,
+  ArrowUpRight,
+  Sliders,
+  AlertTriangle,
+} from 'lucide-react';
+import { AppData, BalanceAccount, CurrencyCode } from '../types';
+import { CURRENCY_META, MORANDI_PALETTE, SELECTABLE_ICONS } from '../constants';
+import { convertToCNY, formatDateYMD, formatMoney, triggerKeyHaptic } from '../utils/dateAndMoney';
+import { useBackClose } from '../utils/backStack';
+import { DynamicIcon } from './DynamicIcon';
+
+interface Props {
+  data: AppData;
+  onRechargeBalance: (accountId: string, nativeAmount: number, note: string) => void;
+  onCalibrateBalance: (accountId: string, newNativeBalance: number) => void;
+  onAddBalanceAccount: (acc: Omit<BalanceAccount, 'id' | 'logs'>) => void;
+  onDeleteBalanceAccount: (accountId: string) => void;
+  onSaveDeepSeekKeyAndSync: (apiKey: string) => Promise<void>;
+  syncingDeepSeek: boolean;
+}
+
+export const BalancesTab: React.FC<Props> = ({
+  data,
+  onRechargeBalance,
+  onCalibrateBalance,
+  onAddBalanceAccount,
+  onDeleteBalanceAccount,
+  onSaveDeepSeekKeyAndSync,
+  syncingDeepSeek,
+}) => {
+  const [activeAccount, setActiveAccount] = useState<BalanceAccount | null>(null);
+  const [sheetMode, setSheetMode] = useState<'recharge' | 'calibrate' | 'logs' | 'deepseek_key'>('recharge');
+  const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+
+  useBackClose(Boolean(activeAccount), () => setActiveAccount(null));
+  useBackClose(isNewModalOpen, () => setIsNewModalOpen(false));
+
+  // Sheet form state
+  const [amountStr, setAmountStr] = useState('');
+  const [noteStr, setNoteStr] = useState('');
+  const [apiKeyDraft, setApiKeyDraft] = useState('');
+
+  // New balance pool form state
+  const [newName, setNewName] = useState('');
+  const [newCurrency, setNewCurrency] = useState<CurrencyCode>('CNY');
+  const [newBalanceStr, setNewBalanceStr] = useState('');
+  const [newColor, setNewColor] = useState(MORANDI_PALETTE[7]);
+  const [newIcon, setNewIcon] = useState('Server');
+  const [newPinned, setNewPinned] = useState(false);
+
+  const rates = data.exchangeRates.ratesToCNY;
+
+  const totalBalanceCNY = useMemo(() => {
+    const sum = data.balanceAccounts.reduce(
+      (acc, b) => acc + Math.max(0, convertToCNY(b.balance, b.currency, rates)),
+      0
+    );
+    return Number(sum.toFixed(2));
+  }, [data.balanceAccounts, rates]);
+
+  // Live account lookup so logs/balance update reactively while modal is open
+  const liveActive = useMemo(
+    () => (activeAccount ? data.balanceAccounts.find((b) => b.id === activeAccount.id) || null : null),
+    [activeAccount, data.balanceAccounts]
+  );
+
+  const openAccountAction = (
+    acc: BalanceAccount,
+    mode: 'recharge' | 'calibrate' | 'logs' | 'deepseek_key'
+  ) => {
+    setActiveAccount(acc);
+    setSheetMode(mode);
+    setAmountStr(mode === 'calibrate' ? String(acc.balance) : '');
+    setNoteStr('');
+    setApiKeyDraft(acc.apiKey || '');
+  };
+
+  const handleSubmitRecharge = () => {
+    if (!liveActive) return;
+    const val = parseFloat(amountStr);
+    if (isNaN(val) || val <= 0) return;
+    onRechargeBalance(liveActive.id, Number(val.toFixed(2)), noteStr.trim() || '余额充值');
+    setActiveAccount(null);
+  };
+
+  const handleSubmitCalibrate = () => {
+    if (!liveActive) return;
+    const val = parseFloat(amountStr);
+    if (isNaN(val)) return;
+    onCalibrateBalance(liveActive.id, Number(val.toFixed(2)));
+    setActiveAccount(null);
+  };
+
+  const handleCreateAccount = () => {
+    if (!newName.trim()) return;
+    const initBal = parseFloat(newBalanceStr) || 0;
+    onAddBalanceAccount({
+      name: newName.trim(),
+      icon: newIcon,
+      color: newColor,
+      currency: newCurrency,
+      balance: Number(initBal.toFixed(2)),
+      pinnedTopLevel: newPinned,
+      provider: 'standard',
+    });
+    setNewName('');
+    setNewBalanceStr('');
+    setIsNewModalOpen(false);
+  };
+
+  return (
+    <div className="pb-28 px-4 pt-3 space-y-4">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight">校园卡与余额管理</h1>
+          <p className="text-xs text-[var(--text-secondary)] truncate">
+            充值入池不占周预算 · 实际消费/月扣自动扣余额
+          </p>
+        </div>
+        <button
+          onClick={() => setIsNewModalOpen(true)}
+          className="flex items-center gap-1 px-3 py-2 rounded-2xl bg-[var(--accent)] text-white text-xs font-semibold shadow-sm shrink-0 whitespace-nowrap active:scale-95 transition-transform"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>新增余额池</span>
+        </button>
+      </div>
+
+      {/* Hero Total Balance Card */}
+      <div className="rounded-3xl bg-gradient-to-br from-[#3E54AC] to-[#655DBB] text-white p-5 shadow-md space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="text-xs text-white/80">全部储值余额池折合总计</div>
+            <div className="text-3xl font-extrabold tracking-tight mt-1">
+              {formatMoney(totalBalanceCNY)}
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-white/18 text-[11px] font-medium shrink-0">
+            共 {data.balanceAccounts.length} 个账户
+          </span>
+        </div>
+        <div className="text-[11px] text-white/80 leading-relaxed pt-1 border-t border-white/15">
+          支持人民币与美元等多币种独立储值：三餐/热水自动扣<strong>校园卡</strong>，每月订阅可自动扣<strong>日本节点</strong>等预充余额。
+        </div>
+      </div>
+
+      {/* Balance Account Cards */}
+      <div className="space-y-3">
+        {data.balanceAccounts.map((acc) => {
+          const isDeepSeek = acc.provider === 'deepseek_api';
+          // Check if any active subscription deducts from this balance account
+          const pmId = acc.id === 'bal_campus' ? 'pm_bal_campus' : `pm_${acc.id}`;
+          const linkedSubs = data.subscriptions.filter(
+            (s) => s.status === 'active' && s.paymentMethodId === pmId && s.billingMode !== 'variable'
+          );
+          const monthlyNeedNative = linkedSubs.reduce((s, sub) => s + sub.amount, 0);
+          const lowBalance =
+            (monthlyNeedNative > 0 && acc.balance < monthlyNeedNative) ||
+            (acc.id === 'bal_campus' && acc.balance < 15 && acc.balance !== 0) ||
+            acc.balance < 0;
+
+          return (
+            <div
+              key={acc.id}
+              className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs space-y-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-xs"
+                    style={{ backgroundColor: acc.color }}
+                  >
+                    <DynamicIcon name={acc.icon} className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-bold text-sm truncate">{acc.name}</span>
+                      {acc.pinnedTopLevel && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-rose-500/12 text-rose-600 dark:text-rose-400 text-[10px] font-bold shrink-0">
+                          一级快捷渠道
+                        </span>
+                      )}
+                      {isDeepSeek && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 text-sky-600 dark:text-sky-400 text-[10px] font-bold shrink-0">
+                          API 直连
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">
+                      {isDeepSeek
+                        ? acc.apiKey
+                          ? `上次同步：${acc.lastSyncTime || '已连接'}`
+                          : '点击下方配置 API Key 自动同步余额'
+                        : monthlyNeedNative > 0
+                        ? `绑定月扣 ${formatMoney(monthlyNeedNative, acc.currency)}/月 · 够扣 ${Math.max(
+                            0,
+                            Math.floor(acc.balance / monthlyNeedNative)
+                          )} 个月`
+                        : acc.id === 'bal_campus'
+                        ? '三餐食堂、洗浴热水选中即自动扣减'
+                        : `计价币种：${acc.currency}`}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Balance Display */}
+                <div className="text-right shrink-0">
+                  <div
+                    className={`text-lg font-extrabold ${
+                      acc.balance < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {formatMoney(acc.balance, acc.currency)}
+                  </div>
+                  {acc.currency !== 'CNY' && (
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      ≈ {formatMoney(convertToCNY(acc.balance, acc.currency, rates))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {lowBalance && (
+                <div className="px-3 py-1.5 rounded-xl bg-amber-500/12 text-amber-700 dark:text-amber-400 text-[11px] font-medium flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>余额偏低，记得及时充值以免扣款不足</span>
+                </div>
+              )}
+
+              {/* Action Buttons Row */}
+              <div className="pt-2 border-t border-[var(--border-soft)] flex items-center justify-between gap-1.5 flex-wrap">
+                {isDeepSeek ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => openAccountAction(acc, 'deepseek_key')}
+                      className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>{acc.apiKey ? 'API Key' : '配置 Key'}</span>
+                    </button>
+                    {acc.apiKey && (
+                      <button
+                        onClick={() => onSaveDeepSeekKeyAndSync(acc.apiKey!)}
+                        disabled={syncingDeepSeek}
+                        className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap shadow-2xs"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${syncingDeepSeek ? 'animate-spin' : ''}`}
+                        />
+                        <span>同步余额与用量</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => openAccountAction(acc, 'recharge')}
+                      className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap shadow-2xs active:scale-95 transition-transform"
+                    >
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                      <span>充值</span>
+                    </button>
+                    <button
+                      onClick={() => openAccountAction(acc, 'calibrate')}
+                      className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <Sliders className="w-3 h-3" />
+                      <span>校准</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => openAccountAction(acc, 'logs')}
+                    className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-medium flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>明细 ({acc.logs.length})</span>
+                  </button>
+                  {!['bal_campus', 'bal_deepseek', 'bal_jp_node'].includes(acc.id) && (
+                    <button
+                      onClick={() => onDeleteBalanceAccount(acc.id)}
+                      className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-500/10"
+                      title="删除账户"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Account Operation Bottom Sheet (Recharge / Calibrate / Logs / DeepSeek API Key) */}
+      {liveActive && (
+        <div
+          onClick={() => setActiveAccount(null)}
+          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[85vh] flex flex-col"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold truncate">
+                  {liveActive.name} ·{' '}
+                  {sheetMode === 'recharge'
+                    ? '余额充值'
+                    : sheetMode === 'calibrate'
+                    ? '手动校准当前余额'
+                    : sheetMode === 'deepseek_key'
+                    ? 'DeepSeek 开放平台接入'
+                    : '充值与扣款流水'}
+                </h3>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  当前可用余额：{formatMoney(liveActive.balance, liveActive.currency)}
+                </p>
+              </div>
+              <button
+                onClick={() => setActiveAccount(null)}
+                className="p-1.5 rounded-full text-[var(--text-secondary)] shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {sheetMode === 'recharge' && (
+              <div className="space-y-3">
+                <div>
+                  <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1.5">
+                    充值金额 ({CURRENCY_META[liveActive.currency].symbol} {liveActive.currency})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={amountStr}
+                    onChange={(e) => setAmountStr(e.target.value)}
+                    placeholder={`输入充值金额（不计入当周花销）`}
+                    className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-base font-extrabold outline-none"
+                  />
+                </div>
+
+                {/* Quick Amount Presets */}
+                <div className="flex flex-wrap gap-2">
+                  {(liveActive.currency === 'USD' ? [6, 10, 20, 30, 50] : [30, 50, 100, 200, 300]).map(
+                    (preset) => (
+                      <button
+                        key={preset}
+                        onClick={() => {
+                          triggerKeyHaptic();
+                          setAmountStr(String(preset));
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-bold text-[var(--accent)] active:scale-95"
+                      >
+                        +{CURRENCY_META[liveActive.currency].symbol}
+                        {preset}
+                      </button>
+                    )
+                  )}
+                </div>
+
+                <input
+                  type="text"
+                  value={noteStr}
+                  onChange={(e) => setNoteStr(e.target.value)}
+                  placeholder="备注（如：圈存机充值 / 官网支付宝充值）"
+                  className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs outline-none"
+                />
+
+                <button
+                  onClick={handleSubmitRecharge}
+                  disabled={!parseFloat(amountStr)}
+                  className="w-full py-3 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white text-sm font-bold shadow-md"
+                >
+                  确认充值入池
+                </button>
+              </div>
+            )}
+
+            {sheetMode === 'calibrate' && (
+              <div className="space-y-3">
+                <p className="text-xs text-[var(--text-secondary)]">
+                  如果卡内真实余额与记录有偏差，可直接输入当前真实剩余金额进行对齐（不会产生虚假花销账单）：
+                </p>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={amountStr}
+                  onChange={(e) => setAmountStr(e.target.value)}
+                  placeholder="输入当前真实剩余金额"
+                  className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-base font-extrabold outline-none"
+                />
+                <button
+                  onClick={handleSubmitCalibrate}
+                  className="w-full py-3 rounded-2xl bg-[var(--accent)] text-white text-sm font-bold shadow-md"
+                >
+                  保存真实余额
+                </button>
+              </div>
+            )}
+
+            {sheetMode === 'deepseek_key' && (
+              <div className="space-y-3">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  填入你在 <strong>platform.deepseek.com</strong> 创建的 API Key（仅保存在你手机本地存储，绝不上传第三方）。连接后自动读取实时余额，并根据余额消耗差额自动计入每月 DeepSeek 用量花销！
+                </p>
+                <input
+                  type="password"
+                  value={apiKeyDraft}
+                  onChange={(e) => setApiKeyDraft(e.target.value)}
+                  placeholder="sk-..."
+                  className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-mono outline-none"
+                />
+                {liveActive.toppedUpBalance !== undefined && (
+                  <div className="p-3 rounded-2xl bg-[var(--bg-subtle)]/70 grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span className="text-[var(--text-secondary)] block text-[10px]">充值可用余额</span>
+                      <span className="font-bold">¥{liveActive.toppedUpBalance}</span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-secondary)] block text-[10px]">赠送未过期余额</span>
+                      <span className="font-bold">¥{liveActive.grantedBalance || 0}</span>
+                    </div>
+                  </div>
+                )}
+                <button
+                  onClick={async () => {
+                    await onSaveDeepSeekKeyAndSync(apiKeyDraft);
+                    setActiveAccount(null);
+                  }}
+                  disabled={!apiKeyDraft.trim() || syncingDeepSeek}
+                  className="w-full py-3 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white text-xs font-bold shadow-md flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw className={`w-4 h-4 ${syncingDeepSeek ? 'animate-spin' : ''}`} />
+                  <span>保存 API Key 并立即同步实时余额</span>
+                </button>
+              </div>
+            )}
+
+            {sheetMode === 'logs' && (
+              <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+                {liveActive.logs.length === 0 ? (
+                  <div className="text-center py-8 text-xs text-[var(--text-secondary)]">
+                    暂无充值或扣款记录
+                  </div>
+                ) : (
+                  liveActive.logs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)]/60 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{log.note}</div>
+                        <div className="text-[10px] text-[var(--text-secondary)]">
+                          {log.date} · 变动后余额{' '}
+                          {formatMoney(log.balanceAfter, liveActive.currency)}
+                        </div>
+                      </div>
+                      <span
+                        className={`font-extrabold shrink-0 ${
+                          log.amount >= 0 ? 'text-emerald-600 dark:text-emerald-400' : ''
+                        }`}
+                      >
+                        {log.amount >= 0 ? '+' : ''}
+                        {formatMoney(log.amount, liveActive.currency)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Create New Prepaid Balance Account Modal */}
+      {isNewModalOpen && (
+        <div
+          onClick={() => setIsNewModalOpen(false)}
+          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 max-h-[88vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold">新增预充值余额账户</h3>
+              <button
+                onClick={() => setIsNewModalOpen(false)}
+                className="p-1.5 rounded-full text-[var(--text-secondary)]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <div
+                className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0"
+                style={{ backgroundColor: newColor }}
+              >
+                <DynamicIcon name={newIcon} className="w-5 h-5" />
+              </div>
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="账户名称（如：美国VPS余额、OpenRouter余额）"
+                className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-[11px] text-[var(--text-secondary)] block mb-1">
+                  当前初始余额
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={newBalanceStr}
+                  onChange={(e) => setNewBalanceStr(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full min-w-0 px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-[var(--text-secondary)] block mb-1">
+                  储值币种
+                </label>
+                <select
+                  value={newCurrency}
+                  onChange={(e) => setNewCurrency(e.target.value as CurrencyCode)}
+                  className="w-full min-w-0 px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
+                >
+                  {(Object.keys(CURRENCY_META) as CurrencyCode[]).map((c) => (
+                    <option key={c} value={c}>
+                      {CURRENCY_META[c].flag} {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <label className="flex items-center justify-between p-3 rounded-2xl bg-[var(--bg-subtle)]/60 text-xs cursor-pointer">
+              <span>在选择渠道列表顶部作为一级快捷项展示</span>
+              <input
+                type="checkbox"
+                checked={newPinned}
+                onChange={(e) => setNewPinned(e.target.checked)}
+                className="w-4 h-4 accent-[var(--accent)]"
+              />
+            </label>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                {MORANDI_PALETTE.map((c) => (
+                  <button
+                    key={c}
+                    onClick={() => setNewColor(c)}
+                    className={`w-6 h-6 rounded-full ${
+                      newColor === c ? 'ring-2 ring-offset-1 ring-[var(--accent)]' : ''
+                    }`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+              <div className="grid grid-cols-8 gap-1.5 max-h-28 overflow-y-auto p-0.5">
+                {SELECTABLE_ICONS.slice(0, 32).map((ic) => (
+                  <button
+                    key={ic}
+                    onClick={() => setNewIcon(ic)}
+                    className={`h-8 rounded-xl flex items-center justify-center ${
+                      newIcon === ic
+                        ? 'bg-[var(--accent)] text-white'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <DynamicIcon name={ic} className="w-4 h-4" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              onClick={handleCreateAccount}
+              disabled={!newName.trim()}
+              className="w-full py-3 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white text-sm font-bold shadow-md"
+            >
+              创建余额账户
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

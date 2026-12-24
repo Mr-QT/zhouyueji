@@ -10,12 +10,16 @@ import {
   Plus,
   PiggyBank,
   Bell,
+  CalendarClock,
+  Settings,
 } from 'lucide-react';
-import { AppData, Category, PaymentMethod, Transaction } from '../types';
+import { AppData, Category, Transaction } from '../types';
 import {
   formatDateYMD,
   formatMoney,
   formatMonthYM,
+  getRemainingDaysInWeek,
+  getUnifiedChannels,
   getWeekdayCN,
   getWeekRange,
 } from '../utils/dateAndMoney';
@@ -24,26 +28,32 @@ import { DynamicIcon } from './DynamicIcon';
 interface Props {
   data: AppData;
   weekAnchor: Date;
+  hasUpdateBadge?: boolean;
   onChangeWeek: (deltaWeeks: number) => void;
   onResetToday: () => void;
   onEditTx: (tx: Transaction) => void;
   onOpenAdd: () => void;
   onOpenSearch: () => void;
-  onOpenBudgetSettings: () => void;
+  onOpenBudgetModal: () => void;
+  onOpenDailyAllowance: () => void;
   onOpenSavingsVault: () => void;
+  onOpenSettings: () => void;
   onLoadDemoData: () => void;
 }
 
 export const WeeklyTab: React.FC<Props> = ({
   data,
   weekAnchor,
+  hasUpdateBadge,
   onChangeWeek,
   onResetToday,
   onEditTx,
   onOpenAdd,
   onOpenSearch,
-  onOpenBudgetSettings,
+  onOpenBudgetModal,
+  onOpenDailyAllowance,
   onOpenSavingsVault,
+  onOpenSettings,
   onLoadDemoData,
 }) => {
   const week = useMemo(() => getWeekRange(weekAnchor), [weekAnchor]);
@@ -56,11 +66,10 @@ export const WeeklyTab: React.FC<Props> = ({
     return m;
   }, [data.categories]);
 
-  const pmMap = useMemo(() => {
-    const m = new Map<string, PaymentMethod>();
-    data.paymentMethods.forEach((p) => m.set(p.id, p));
-    return m;
-  }, [data.paymentMethods]);
+  const channelMap = useMemo(
+    () => getUnifiedChannels(data.paymentMethods, data.balanceAccounts).allMap,
+    [data.paymentMethods, data.balanceAccounts]
+  );
 
   const weekTxs = useMemo(() => {
     return data.transactions
@@ -68,19 +77,16 @@ export const WeeklyTab: React.FC<Props> = ({
       .sort((a, b) => (b.date === a.date ? b.createdAt - a.createdAt : b.date.localeCompare(a.date)));
   }, [data.transactions, week]);
 
-  // Separate daily spending vs auto-subscription deductions this week for clarity, while also showing total
-  const { totalExpense, dailyOnlyExpense, totalIncome, expByCategory } = useMemo(() => {
+  const { totalExpense, dailyOnlyExpense, totalIncome } = useMemo(() => {
     let exp = 0;
     let dailyExp = 0;
     let inc = 0;
-    const byCat: Record<string, number> = {};
     for (const t of weekTxs) {
       if (t.type === 'expense') {
         exp += t.amount;
         if (!t.subscriptionId && t.categoryId !== 'exp_subscription') {
           dailyExp += t.amount;
         }
-        byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount;
       } else {
         inc += t.amount;
       }
@@ -89,31 +95,23 @@ export const WeeklyTab: React.FC<Props> = ({
       totalExpense: Number(exp.toFixed(2)),
       dailyOnlyExpense: Number(dailyExp.toFixed(2)),
       totalIncome: Number(inc.toFixed(2)),
-      expByCategory: byCat,
     };
   }, [weekTxs]);
 
-  // Weekly budget uses daily/weekly spending (excluding monthly fixed subscriptions so monthly subs don't falsely blow up weekly food budget!)
   const weeklyBudget = data.budgets.weeklyTotal;
   const budgetUsed = dailyOnlyExpense;
   const budgetPct = weeklyBudget > 0 ? Math.min(100, (budgetUsed / weeklyBudget) * 100) : 0;
   const isOverBudget = weeklyBudget > 0 && budgetUsed > weeklyBudget;
 
-  // Per-category weekly budgets configured by user
-  const categoryBudgetItems = useMemo(() => {
-    return Object.entries(data.budgets.categoryWeekly)
-      .filter(([, limit]) => limit > 0)
-      .map(([catId, limit]) => {
-        const cat = catMap.get(catId);
-        const spent = Number((expByCategory[catId] || 0).toFixed(2));
-        const pct = Math.min(100, (spent / limit) * 100);
-        const over = spent > limit;
-        return { catId, cat, limit, spent, pct, over };
-      })
-      .filter((item) => item.cat);
-  }, [data.budgets.categoryWeekly, catMap, expByCategory]);
+  const remainingDays = useMemo(
+    () => getRemainingDaysInWeek(week.startStr, week.endStr, new Date()),
+    [week]
+  );
+  const dailyAllowancePreview =
+    weeklyBudget > budgetUsed
+      ? Number(((weeklyBudget - budgetUsed) / remainingDays).toFixed(1))
+      : 0;
 
-  // Group transactions by date
   const groupedDays = useMemo(() => {
     const groups: { date: string; dayExpense: number; dayIncome: number; items: Transaction[] }[] = [];
     const map = new Map<string, Transaction[]>();
@@ -156,33 +154,47 @@ export const WeeklyTab: React.FC<Props> = ({
   const savingsPct = savingsGoal > 0 ? Math.min(100, (monthSaved / savingsGoal) * 100) : 0;
 
   return (
-    <div className="pb-28 px-4 pt-3 space-y-4">
-      {/* Top Bar */}
-      <div className="flex items-center justify-between">
-        <div>
+    <div className="pb-28 px-4 pt-3 space-y-3.5">
+      {/* Clean Top Bar */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
           <h1 className="text-xl font-bold tracking-tight">周月记</h1>
-          <p className="text-xs text-[var(--text-secondary)]">每周日常清晰可控 · 每月订阅心中有数</p>
+          <p className="text-xs text-[var(--text-secondary)] truncate">省钱存钱 · 每周可控</p>
         </div>
-        <button
-          onClick={onOpenSearch}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] shadow-2xs text-xs font-medium text-[var(--text-secondary)] active:scale-95 transition-transform"
-        >
-          <Search className="w-4 h-4 text-[var(--accent)]" />
-          <span>查账筛选</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={onOpenSearch}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] shadow-2xs text-xs font-medium text-[var(--text-secondary)] active:scale-95 transition-transform"
+          >
+            <Search className="w-4 h-4 text-[var(--accent)]" />
+            <span>查账</span>
+          </button>
+          <button
+            onClick={onOpenSettings}
+            className="relative p-2 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] shadow-2xs text-[var(--text-secondary)] active:scale-95 transition-transform"
+            title="设置与备份"
+          >
+            <Settings className="w-4 h-4" />
+            {hasUpdateBadge && (
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500" />
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Week Switcher & Summary Hero Card */}
-      <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 shadow-xs space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 bg-[var(--bg-subtle)] rounded-full px-2 py-1">
+      {/* Minimalist Weekly Budget Hero Card */}
+      <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 shadow-xs space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 bg-[var(--bg-subtle)] rounded-full px-2 py-1">
             <button
               onClick={() => onChangeWeek(-1)}
               className="p-1 rounded-full hover:bg-[var(--bg-card)] transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="text-xs font-semibold px-1">{isCurrentWeek ? `本周 (${weekLabel})` : weekLabel}</span>
+            <span className="text-xs font-semibold px-1 whitespace-nowrap">
+              {isCurrentWeek ? `本周 (${weekLabel})` : weekLabel}
+            </span>
             <button
               onClick={() => onChangeWeek(1)}
               className="p-1 rounded-full hover:bg-[var(--bg-card)] transition-colors"
@@ -191,27 +203,27 @@ export const WeeklyTab: React.FC<Props> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             {!isCurrentWeek && (
               <button
                 onClick={onResetToday}
-                className="text-xs font-medium text-[var(--accent)] px-2.5 py-1 rounded-full bg-[var(--accent)]/10"
+                className="text-xs font-medium text-[var(--accent)] px-2 py-1 rounded-full bg-[var(--accent)]/10 whitespace-nowrap"
               >
-                回到本周
+                回本周
               </button>
             )}
             <button
-              onClick={onOpenBudgetSettings}
-              className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2 py-1 rounded-lg bg-[var(--bg-subtle)]"
+              onClick={onOpenBudgetModal}
+              className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2.5 py-1 rounded-xl bg-[var(--bg-subtle)] whitespace-nowrap"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>周预算</span>
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>调预算</span>
             </button>
           </div>
         </div>
 
         {/* Main Spending Numbers */}
-        <div className="flex items-end justify-between">
+        <div className="flex items-end justify-between gap-2">
           <div>
             <div className="text-xs text-[var(--text-secondary)] mb-1">本周日常花销</div>
             <div className="text-3xl font-extrabold tracking-tight">
@@ -219,13 +231,13 @@ export const WeeklyTab: React.FC<Props> = ({
             </div>
             {totalExpense > dailyOnlyExpense && (
               <div className="text-[11px] text-[var(--text-secondary)] mt-1 flex items-center gap-1">
-                <Repeat className="w-3 h-3 text-[var(--accent)]" />
-                <span>另含本周入账的月度订阅 {formatMoney(totalExpense - dailyOnlyExpense)}</span>
+                <Repeat className="w-3 h-3 text-[var(--accent)] shrink-0" />
+                <span>另含本周入账月扣费 {formatMoney(totalExpense - dailyOnlyExpense)}</span>
               </div>
             )}
           </div>
 
-          <div className="text-right space-y-1">
+          <div className="text-right space-y-1 shrink-0">
             {weeklyBudget > 0 && (
               <div>
                 <div className="text-[11px] text-[var(--text-secondary)]">
@@ -244,7 +256,7 @@ export const WeeklyTab: React.FC<Props> = ({
             )}
             {totalIncome > 0 && (
               <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                本周收入 +{formatMoney(totalIncome)}
+                收 +{formatMoney(totalIncome)}
               </div>
             )}
           </div>
@@ -272,87 +284,60 @@ export const WeeklyTab: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Per-Category Weekly Budgets */}
-        {categoryBudgetItems.length > 0 && (
-          <div className="pt-2 border-t border-[var(--border-soft)] space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--text-secondary)]">分类独立周预算</span>
-              <button
-                onClick={onOpenBudgetSettings}
-                className="text-[11px] text-[var(--accent)] font-medium"
-              >
-                调整
-              </button>
+        {/* Secondary Page Entry: Daily Allowance & Per-Category Breakdown (Keeps Home Clean!) */}
+        {weeklyBudget > 0 && (
+          <button
+            onClick={onOpenDailyAllowance}
+            className="w-full pt-2.5 border-t border-[var(--border-soft)] flex items-center justify-between text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:opacity-75"
+          >
+            <div className="flex items-center gap-1.5">
+              <CalendarClock className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+              <span>
+                余下每天平均可用{' '}
+                <strong className="text-[var(--text-primary)]">¥{dailyAllowancePreview}/天</strong>
+              </span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {categoryBudgetItems.map(({ catId, cat, limit, spent, pct, over }) => (
-                <div
-                  key={catId}
-                  className="p-2.5 rounded-2xl bg-[var(--bg-subtle)] space-y-1.5"
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: cat!.color }}
-                      />
-                      <span className="font-semibold truncate">{cat!.name}</span>
-                    </div>
-                    <span className={`text-[11px] font-medium ${over ? 'text-rose-500' : 'text-[var(--text-secondary)]'}`}>
-                      {formatMoney(spent, 'CNY', false)}/{formatMoney(limit, 'CNY', false)}
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-black/5 dark:bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all"
-                      style={{
-                        width: `${pct}%`,
-                        backgroundColor: over ? '#F43F5E' : cat!.color,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+            <span className="text-[var(--accent)] font-semibold whitespace-nowrap">
+              各部每日额度 ›
+            </span>
+          </button>
         )}
       </div>
 
-      {/* Monthly Savings Vault Compact Card */}
+      {/* Compact Secondary Entry: Monthly Savings Vault */}
       <div
         onClick={onOpenSavingsVault}
-        className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs space-y-2.5 cursor-pointer active:scale-[0.99] transition-transform"
+        className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] px-4 py-3.5 shadow-2xs space-y-2 cursor-pointer active:scale-[0.99] transition-transform"
       >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <PiggyBank className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold">本月存钱小金库</span>
+                <span className="text-xs font-bold truncate">本月存钱目标</span>
                 {data.savings.reminder.enabled && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium">
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium shrink-0">
                     <Bell className="w-2.5 h-2.5" />
-                    已设提醒
+                    提醒中
                   </span>
                 )}
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)]">
-                累计总存款 <strong className="text-[var(--text-primary)]">{formatMoney(totalSaved)}</strong>
+              <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                累计已存 <strong className="text-[var(--text-primary)]">{formatMoney(totalSaved)}</strong>
               </div>
             </div>
           </div>
 
-          <div className="text-right">
+          <div className="text-right shrink-0">
             <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
               {formatMoney(monthSaved, 'CNY', false)}
               <span className="text-[11px] font-normal text-[var(--text-secondary)]">
-                {' '}
-                / {formatMoney(savingsGoal, 'CNY', false)}
+                /{formatMoney(savingsGoal, 'CNY', false)}
               </span>
             </div>
-            <span className="text-[11px] text-[var(--accent)] font-semibold">打卡 / 设提醒 ›</span>
+            <span className="text-[11px] text-[var(--accent)] font-semibold">去存钱 ›</span>
           </div>
         </div>
 
@@ -374,9 +359,9 @@ export const WeeklyTab: React.FC<Props> = ({
           </div>
           <div className="text-sm font-semibold">这一周还没有记账记录</div>
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            点击底部中间的「＋」按钮，3 秒记下一笔早午晚餐或日用开销吧。
+            点击底部中间的「＋」按钮，3 秒记下一笔三餐、热水或日用开销吧。
           </p>
-          <div className="pt-2 flex items-center justify-center gap-2.5">
+          <div className="pt-2 flex items-center justify-center gap-2.5 flex-wrap">
             <button
               onClick={onOpenAdd}
               className="px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold shadow-sm flex items-center gap-1"
@@ -401,7 +386,6 @@ export const WeeklyTab: React.FC<Props> = ({
               key={group.date}
               className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] overflow-hidden shadow-2xs"
             >
-              {/* Day Header */}
               <div className="px-4 py-2.5 bg-[var(--bg-subtle)]/60 border-b border-[var(--border-soft)] flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-[var(--text-primary)]">
@@ -417,17 +401,14 @@ export const WeeklyTab: React.FC<Props> = ({
                       收 +{formatMoney(group.dayIncome)}
                     </span>
                   )}
-                  {group.dayExpense > 0 && (
-                    <span>支 {formatMoney(group.dayExpense)}</span>
-                  )}
+                  {group.dayExpense > 0 && <span>支 {formatMoney(group.dayExpense)}</span>}
                 </div>
               </div>
 
-              {/* Day Transactions */}
               <div className="divide-y divide-[var(--border-soft)]">
                 {group.items.map((tx) => {
                   const cat = catMap.get(tx.categoryId);
-                  const pm = tx.paymentMethodId ? pmMap.get(tx.paymentMethodId) : undefined;
+                  const ch = tx.paymentMethodId ? channelMap.get(tx.paymentMethodId) : undefined;
                   return (
                     <button
                       key={tx.id}
@@ -442,24 +423,24 @@ export const WeeklyTab: React.FC<Props> = ({
                           <DynamicIcon name={cat?.icon || 'MoreHorizontal'} className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-sm font-semibold truncate">
                               {cat?.name || '未分类'}
                             </span>
                             {tx.subscriptionId && (
                               <span className="px-1.5 py-0.5 rounded-md bg-[var(--accent)]/12 text-[var(--accent)] text-[10px] font-semibold shrink-0">
-                                自动扣费
+                                周期扣费
                               </span>
                             )}
-                            {pm && (
+                            {ch && (
                               <span
                                 className="px-1.5 py-0.5 rounded-md text-[10px] font-medium shrink-0"
                                 style={{
-                                  backgroundColor: `${pm.color}1F`,
-                                  color: pm.color,
+                                  backgroundColor: `${ch.color}1F`,
+                                  color: ch.color,
                                 }}
                               >
-                                {pm.name}
+                                {ch.name}
                               </span>
                             )}
                           </div>

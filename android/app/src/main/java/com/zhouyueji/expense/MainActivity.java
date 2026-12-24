@@ -10,6 +10,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -17,9 +18,11 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
@@ -30,6 +33,7 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -37,6 +41,7 @@ import androidx.core.content.FileProvider;
 import androidx.core.content.pm.PackageInfoCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import java.io.ByteArrayInputStream;
@@ -128,6 +133,81 @@ public class MainActivity extends BridgeActivity {
         );
     }
 
+    private int getSystemStatusBarHeight() {
+        int result = dp(36); // Safe minimum fallback for punch-hole status bars
+        int resourceId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (resourceId > 0) {
+            int dim = getResources().getDimensionPixelSize(resourceId);
+            if (dim > result) result = dim;
+        }
+        return result;
+    }
+
+    private int getSystemNavBarHeight() {
+        int resourceId = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        if (resourceId > 0) {
+            return getResources().getDimensionPixelSize(resourceId);
+        }
+        return dp(16);
+    }
+
+    private GradientDrawable makePillBg(String hexColor, int radiusDp) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(Color.parseColor(hexColor));
+        gd.setCornerRadius(dp(radiusDp));
+        return gd;
+    }
+
+    /**
+     * JavaScript snippet injected into SCU Ruijie SAM+ WebView (traverses main document + all frames/iframes)
+     * to scrape "我的套餐" / account balance / used hours / used traffic / package details.
+     */
+    private static final String SCU_SCRAPE_JS =
+        "(function() {" +
+        "  function collectText(win, depth) {" +
+        "    if (!win || depth > 4) return '';" +
+        "    var txt = '';" +
+        "    try {" +
+        "      if (win.document && win.document.body) {" +
+        "        txt += '\\n' + (win.document.body.innerText || win.document.body.textContent || '');" +
+        "      }" +
+        "    } catch(e) {}" +
+        "    try {" +
+        "      var frames = win.frames;" +
+        "      for (var i = 0; i < frames.length; i++) {" +
+        "        txt += '\\n' + collectText(frames[i], depth + 1);" +
+        "      }" +
+        "    } catch(e) {}" +
+        "    return txt;" +
+        "  }" +
+        "  var all = collectText(window, 0).replace(/\\u00a0/g, ' ');" +
+        "  var res = { rawPreview: all.trim().slice(0, 600), balance: null, usedHours: null, leftHours: null, usedFlowMB: null };" +
+        "  var balM = all.match(/(?:账户余额|现金余额|可用余额|当前余额|余额)[\\s:：]*([0-9]+(?:\\.[0-9]+)?)/);" +
+        "  if (balM) res.balance = parseFloat(balM[1]);" +
+        "  var usedHM = all.match(/(?:已用时长|使用时长|累计时长|本月时长|在线时长)[\\s:：]*([0-9]+(?:\\.[0-9]+)?)\\s*(小时|时|分钟|分)?/);" +
+        "  if (usedHM) {" +
+        "    var v = parseFloat(usedHM[1]);" +
+        "    var u = usedHM[2] || '小时';" +
+        "    res.usedHours = (u.indexOf('分') >= 0) ? Math.round((v / 60) * 100) / 100 : v;" +
+        "  } else {" +
+        "    var hmCombo = all.match(/(?:已用时长|使用时长|累计时长|本月时长)[\\s:：]*([0-9]+)\\s*(?:小时|时)\\s*([0-9]+)\\s*(?:分钟|分)/);" +
+        "    if (hmCombo) res.usedHours = Math.round((parseInt(hmCombo[1],10) + parseInt(hmCombo[2],10)/60)*100)/100;" +
+        "  }" +
+        "  var leftHM = all.match(/(?:剩余时长|可用时长|免费剩余)[\\s:：]*([0-9]+(?:\\.[0-9]+)?)\\s*(小时|时|分钟|分)?/);" +
+        "  if (leftHM) {" +
+        "    var lv = parseFloat(leftHM[1]);" +
+        "    var lu = leftHM[2] || '小时';" +
+        "    res.leftHours = (lu.indexOf('分') >= 0) ? Math.round((lv / 60) * 100) / 100 : lv;" +
+        "  }" +
+        "  var flowM = all.match(/(?:已用流量|使用流量|本月流量)[\\s:：]*([0-9]+(?:\\.[0-9]+)?)\\s*(GB|G|MB|M)/i);" +
+        "  if (flowM) {" +
+        "    var fv = parseFloat(flowM[1]);" +
+        "    var fu = flowM[2].toUpperCase();" +
+        "    res.usedFlowMB = (fu.indexOf('G') >= 0) ? Math.round(fv * 1024 * 100) / 100 : fv;" +
+        "  }" +
+        "  return res;" +
+        "})();";
+
     @SuppressLint("SetJavaScriptEnabled")
     private void showEmbeddedPortalDialog(String targetUrl, String titleText) {
         Dialog dialog = new Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar);
@@ -141,40 +221,52 @@ public class MainActivity extends BridgeActivity {
             ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
-        // Top Bar
+        int initialTopInset = getSystemStatusBarHeight() + dp(6);
+        int initialBottomInset = getSystemNavBarHeight();
+
+        // Top Bar (Explicitly padded BELOW Android status bar so battery/5G icons NEVER cover buttons!)
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(Color.parseColor("#5B6EE1"));
-        header.setPadding(dp(14), dp(12), dp(14), dp(12));
+        header.setPadding(dp(14), initialTopInset, dp(14), dp(10));
 
         TextView titleView = new TextView(this);
-        titleView.setText(titleText != null && !titleText.isEmpty() ? titleText : "川大校园网自助查账");
+        titleView.setText(titleText != null && !titleText.isEmpty() ? titleText : "川大校园网查账");
         titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         titleView.setTypeface(null, Typeface.BOLD);
+        titleView.setSingleLine(true);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleLp.setMarginEnd(dp(8));
         header.addView(titleView, titleLp);
 
         TextView browserBtn = new TextView(this);
-        browserBtn.setText("外部浏览器");
+        browserBtn.setText("浏览器打开");
         browserBtn.setTextColor(Color.WHITE);
-        browserBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        browserBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+        browserBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        browserBtn.setBackground(makePillBg("#7686EB", 10));
+        browserBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        bLp.setMarginEnd(dp(8));
         browserBtn.setOnClickListener(v -> {
             try {
                 Intent ext = new Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl));
                 startActivity(ext);
             } catch (Exception ignored) {}
         });
-        header.addView(browserBtn);
+        header.addView(browserBtn, bLp);
 
         TextView closeBtn = new TextView(this);
-        closeBtn.setText("关闭返回填账 ✕");
-        closeBtn.setTextColor(Color.WHITE);
-        closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        closeBtn.setText("关闭返回 ✕");
+        closeBtn.setTextColor(Color.parseColor("#5B6EE1"));
+        closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         closeBtn.setTypeface(null, Typeface.BOLD);
-        closeBtn.setPadding(dp(10), dp(5), dp(4), dp(5));
+        closeBtn.setBackground(makePillBg("#FFFFFF", 10));
+        closeBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         closeBtn.setOnClickListener(v -> dialog.dismiss());
         header.addView(closeBtn);
 
@@ -216,7 +308,6 @@ public class MainActivity extends BridgeActivity {
         portalWv.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-                // Only proceed for campus scu.edu.cn self-signed / intranet certificates if encountered
                 if (error != null && error.getUrl() != null && error.getUrl().contains("scu.edu.cn")) {
                     handler.proceed();
                 } else {
@@ -231,12 +322,80 @@ public class MainActivity extends BridgeActivity {
             1f
         ));
 
+        // Bottom Scraper Action Bar (1-tap scrape "我的套餐" data & return to app!)
+        LinearLayout bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setBackgroundColor(Color.parseColor("#F6F7FB"));
+        bottomBar.setPadding(dp(14), dp(10), dp(14), dp(10) + initialBottomInset);
+
+        TextView hintTv = new TextView(this);
+        hintTv.setText("提示：登录后点击页面上的「我的套餐」，再点下方按钮即可自动提取时长与余额");
+        hintTv.setTextColor(Color.parseColor("#647087"));
+        hintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hintTv.setPadding(0, 0, 0, dp(6));
+        bottomBar.addView(hintTv);
+
+        TextView scrapeBtn = new TextView(this);
+        scrapeBtn.setText("⚡ 一键抓取当前页「我的套餐」时长与余额并带回");
+        scrapeBtn.setTextColor(Color.WHITE);
+        scrapeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        scrapeBtn.setTypeface(null, Typeface.BOLD);
+        scrapeBtn.setGravity(Gravity.CENTER);
+        scrapeBtn.setBackground(makePillBg("#10B981", 14));
+        scrapeBtn.setPadding(dp(14), dp(11), dp(14), dp(11));
+        scrapeBtn.setOnClickListener(v -> {
+            portalWv.evaluateJavascript(SCU_SCRAPE_JS, rawJson -> {
+                try {
+                    if (rawJson == null || "null".equals(rawJson)) {
+                        Toast.makeText(MainActivity.this, "当前页面尚未加载完成，请先点进「我的套餐」", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    JSONObject obj = new JSONObject(rawJson);
+                    boolean hasData = !obj.isNull("usedHours") || !obj.isNull("balance") || !obj.isNull("leftHours") || !obj.isNull("usedFlowMB");
+                    if (!hasData) {
+                        Toast.makeText(MainActivity.this, "未在当前画面检测到时长或余额数字，请先点击页面中的「我的套餐」图标", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (getBridge() != null && getBridge().getWebView() != null) {
+                        String cb = "window.__onCampusPortalScraped && window.__onCampusPortalScraped(" + obj.toString() + ");";
+                        getBridge().getWebView().evaluateJavascript(cb, null);
+                    }
+                    Toast.makeText(MainActivity.this, "抓取成功！已自动带回账单结算页", Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                } catch (Exception ex) {
+                    Toast.makeText(MainActivity.this, "解析页面数据失败，请确认已进入我的套餐页", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+        bottomBar.addView(scrapeBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        root.addView(bottomBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
         dialog.setContentView(root);
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setLayout(
+        Window dlgWin = dialog.getWindow();
+        if (dlgWin != null) {
+            dlgWin.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            dlgWin.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            dlgWin.setStatusBarColor(Color.parseColor("#5B6EE1"));
+            WindowCompat.setDecorFitsSystemWindows(dlgWin, false);
+            dlgWin.setLayout(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             );
+            ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+                int topPad = Math.max(bars.top, getSystemStatusBarHeight()) + dp(6);
+                int botPad = Math.max(bars.bottom, dp(10));
+                header.setPadding(dp(14), topPad, dp(14), dp(10));
+                bottomBar.setPadding(dp(14), dp(10), dp(14), dp(10) + botPad);
+                return WindowInsetsCompat.CONSUMED;
+            });
         }
 
         dialog.setOnKeyListener((d, keyCode, event) -> {
@@ -337,7 +496,7 @@ public class MainActivity extends BridgeActivity {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(9000);
             conn.setReadTimeout(20000);
-            conn.setRequestProperty("User-Agent", "ZhouYueJi-Android-OTA/1.4");
+            conn.setRequestProperty("User-Agent", "ZhouYueJi-Android-OTA/1.5");
             conn.setRequestProperty("Accept", "application/octet-stream,*/*");
             conn.connect();
 
@@ -369,9 +528,9 @@ public class MainActivity extends BridgeActivity {
         public String getVersionName() {
             try {
                 PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pInfo.versionName != null ? pInfo.versionName : "1.4.0";
+                return pInfo.versionName != null ? pInfo.versionName : "1.5.0";
             } catch (Exception e) {
-                return "1.4.0";
+                return "1.5.0";
             }
         }
 
@@ -381,13 +540,27 @@ public class MainActivity extends BridgeActivity {
                 PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
                 return (int) PackageInfoCompat.getLongVersionCode(pInfo);
             } catch (Exception e) {
-                return 5;
+                return 6;
             }
         }
 
         /**
-         * Schedule or cancel Android native savings reminder notification
+         * Native keyboard tap haptic feedback strictly obeying Android system haptics toggle & intensity
          */
+        @JavascriptInterface
+        public void keyTapHaptic() {
+            runOnUiThread(() -> {
+                try {
+                    View target = (getBridge() != null && getBridge().getWebView() != null)
+                        ? getBridge().getWebView()
+                        : getWindow().getDecorView();
+                    if (target != null) {
+                        target.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    }
+                } catch (Exception ignored) {}
+            });
+        }
+
         @JavascriptInterface
         public long configureSavingsReminder(String configJson) {
             try {
@@ -416,9 +589,6 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
-        /**
-         * Immediately post a test notification so the user can verify notifications on their phone
-         */
         @JavascriptInterface
         public void sendTestNotification(String title, String body) {
             runOnUiThread(() -> {
@@ -427,9 +597,6 @@ public class MainActivity extends BridgeActivity {
             });
         }
 
-        /**
-         * Open embedded full-screen WebView dialog (e.g. for SCU campus network self-service check)
-         */
         @JavascriptInterface
         public void openEmbeddedPortal(String url, String title) {
             runOnUiThread(() -> showEmbeddedPortalDialog(url, title));

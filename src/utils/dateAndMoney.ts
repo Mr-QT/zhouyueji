@@ -3,9 +3,12 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import {
   AppData,
+  BalanceAccount,
   BillingCycle,
+  Category,
   CurrencyCode,
   ExchangeRateConfig,
+  PaymentMethod,
   SavingsConfig,
   SavingsReminderConfig,
   SubscriptionItem,
@@ -13,12 +16,25 @@ import {
 } from '../types';
 import {
   CURRENCY_META,
+  DEFAULT_BALANCE_ACCOUNTS,
   DEFAULT_CATEGORIES,
-  DEFAULT_PAYMENT_METHODS,
+  DEFAULT_DIRECT_PAYMENT_METHODS,
   DEFAULT_RATES_TO_CNY,
 } from '../constants';
 
 export const STORAGE_KEY = 'zhouyueji_app_data_v1';
+
+/** Trigger Android native KEYBOARD_TAP haptic feedback (strictly follows system haptics setting) */
+export function triggerKeyHaptic(): void {
+  try {
+    const bridge = (window as any).ZhouYueJiNative;
+    if (bridge && typeof bridge.keyTapHaptic === 'function') {
+      bridge.keyTapHaptic();
+    }
+  } catch {
+    // ignore on web
+  }
+}
 
 export function formatDateYMD(d: Date): string {
   const y = d.getFullYear();
@@ -46,7 +62,13 @@ export function getWeekMonday(date: Date): Date {
   return d;
 }
 
-export function getWeekRange(anchorDate: Date): { start: Date; end: Date; startStr: string; endStr: string; days: string[] } {
+export function getWeekRange(anchorDate: Date): {
+  start: Date;
+  end: Date;
+  startStr: string;
+  endStr: string;
+  days: string[];
+} {
   const start = getWeekMonday(anchorDate);
   const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
   const days: string[] = [];
@@ -63,6 +85,17 @@ export function getWeekRange(anchorDate: Date): { start: Date; end: Date; startS
   };
 }
 
+/** Remaining days in the given week (1..7). Future weeks = 7, past weeks = 1, current week = days from today to Sunday inclusive. */
+export function getRemainingDaysInWeek(weekStartStr: string, weekEndStr: string, today: Date = new Date()): number {
+  const todayStr = formatDateYMD(today);
+  if (todayStr < weekStartStr) return 7;
+  if (todayStr > weekEndStr) return 1;
+  const endDate = parseYMD(weekEndStr);
+  const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const diff = Math.round((endDate.getTime() - todayMidnight.getTime()) / 86400000) + 1;
+  return Math.min(7, Math.max(1, diff));
+}
+
 export function getWeekdayCN(ymd: string): string {
   const names = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   return names[parseYMD(ymd).getDay()];
@@ -70,16 +103,28 @@ export function getWeekdayCN(ymd: string): string {
 
 export function formatMoney(amount: number, currency: CurrencyCode = 'CNY', showDecimals = true): string {
   const sym = CURRENCY_META[currency]?.symbol || '¥';
+  const sign = amount < 0 ? '-' : '';
+  const absVal = Math.abs(amount);
   const fixed = showDecimals
-    ? amount.toFixed(2).replace(/\.00$/, '')
-    : Math.round(amount).toString();
-  return `${sym}${fixed}`;
+    ? absVal.toFixed(2).replace(/\.00$/, '')
+    : Math.round(absVal).toString();
+  return `${sign}${sym}${fixed}`;
 }
 
 export function convertToCNY(amount: number, currency: CurrencyCode, rates: Record<CurrencyCode, number>): number {
   if (currency === 'CNY') return Number(amount.toFixed(2));
   const rate = rates[currency] ?? DEFAULT_RATES_TO_CNY[currency] ?? 1;
   return Number((amount * rate).toFixed(2));
+}
+
+export function convertCNYToCurrency(
+  cnyAmount: number,
+  targetCurrency: CurrencyCode,
+  rates: Record<CurrencyCode, number>
+): number {
+  if (targetCurrency === 'CNY') return Number(cnyAmount.toFixed(2));
+  const rate = rates[targetCurrency] ?? DEFAULT_RATES_TO_CNY[targetCurrency] ?? 1;
+  return Number((cnyAmount / (rate || 1)).toFixed(2));
 }
 
 export function getMonthlyEquivalentCNY(sub: SubscriptionItem, rates: Record<CurrencyCode, number>): number {
@@ -130,21 +175,183 @@ export function getNextBillingInfo(sub: SubscriptionItem, today: Date = new Date
   return { nextDateStr: formatDateYMD(todayMidnight), daysLeft: 0 };
 }
 
+/** Build unified selectable payment channels combining Direct Payment Methods + Prepaid Balance Accounts */
+export function getUnifiedChannels(
+  directMethods: PaymentMethod[],
+  balanceAccounts: BalanceAccount[]
+): {
+  allMap: Map<string, PaymentMethod & { balanceAccount?: BalanceAccount }>;
+  primaryList: (PaymentMethod & { balanceAccount?: BalanceAccount })[];
+  secondaryBalanceList: (PaymentMethod & { balanceAccount: BalanceAccount })[];
+} {
+  const allMap = new Map<string, PaymentMethod & { balanceAccount?: BalanceAccount }>();
+  const primaryList: (PaymentMethod & { balanceAccount?: BalanceAccount })[] = [];
+  const secondaryBalanceList: (PaymentMethod & { balanceAccount: BalanceAccount })[] = [];
+
+  // 1. Pinned top-level balance accounts (e.g. 校园卡) appear right at the top of primaryList!
+  for (const acc of balanceAccounts) {
+    const pmId = acc.id === 'bal_campus' ? 'pm_bal_campus' : `pm_${acc.id}`;
+    const item = {
+      id: pmId,
+      name: acc.name,
+      color: acc.color,
+      icon: acc.icon,
+      linkedBalanceId: acc.id,
+      balanceAccount: acc,
+    };
+    allMap.set(pmId, item);
+    if (acc.pinnedTopLevel) {
+      primaryList.push(item);
+    } else {
+      secondaryBalanceList.push(item);
+    }
+  }
+
+  // 2. Direct payment methods
+  for (const pm of directMethods) {
+    if (pm.linkedBalanceId) continue;
+    allMap.set(pm.id, pm);
+    primaryList.push(pm);
+  }
+
+  return { allMap, primaryList, secondaryBalanceList };
+}
+
+/** Deduct or refund balance account for an expense transaction */
+export function revertBalanceForTx(
+  accounts: BalanceAccount[],
+  tx: Transaction
+): BalanceAccount[] {
+  if (!tx.deductedBalanceId || !tx.deductedNativeAmount) return accounts;
+  return accounts.map((acc) => {
+    if (acc.id !== tx.deductedBalanceId) return acc;
+    const restored = Number((acc.balance + tx.deductedNativeAmount!).toFixed(2));
+    return {
+      ...acc,
+      balance: restored,
+      logs: acc.logs.filter((l) => !l.id.endsWith(`_${tx.id}`)),
+    };
+  });
+}
+
+export function deductBalanceForTx(
+  accounts: BalanceAccount[],
+  tx: Transaction,
+  directMethods: PaymentMethod[],
+  rates: Record<CurrencyCode, number>
+): { accounts: BalanceAccount[]; tx: Transaction } {
+  if (tx.type !== 'expense' || !tx.paymentMethodId) {
+    return {
+      accounts,
+      tx: { ...tx, deductedBalanceId: undefined, deductedNativeAmount: undefined },
+    };
+  }
+
+  const { allMap } = getUnifiedChannels(directMethods, accounts);
+  const channel = allMap.get(tx.paymentMethodId);
+  const acc = channel?.balanceAccount;
+  if (!acc) {
+    return {
+      accounts,
+      tx: { ...tx, deductedBalanceId: undefined, deductedNativeAmount: undefined },
+    };
+  }
+
+  // Compute exact amount in the balance account's native currency
+  let nativeDeduct = 0;
+  if (tx.originalCurrency && tx.originalCurrency === acc.currency && tx.originalAmount) {
+    nativeDeduct = Number(tx.originalAmount.toFixed(2));
+  } else if (acc.currency === 'CNY') {
+    nativeDeduct = Number(tx.amount.toFixed(2));
+  } else {
+    nativeDeduct = convertCNYToCurrency(tx.amount, acc.currency, rates);
+  }
+
+  const nextAccs = accounts.map((item) => {
+    if (item.id !== acc.id) return item;
+    const nextBal = Number((item.balance - nativeDeduct).toFixed(2));
+    const logEntry = {
+      id: `blog_${Date.now().toString(36)}_${tx.id}`,
+      type: 'deduct' as const,
+      amount: -nativeDeduct,
+      balanceAfter: nextBal,
+      date: tx.date,
+      note: tx.note || '消费扣款',
+      createdAt: Date.now(),
+    };
+    return {
+      ...item,
+      balance: nextBal,
+      logs: [logEntry, ...item.logs].slice(0, 120),
+    };
+  });
+
+  return {
+    accounts: nextAccs,
+    tx: {
+      ...tx,
+      deductedBalanceId: acc.id,
+      deductedNativeAmount: nativeDeduct,
+    },
+  };
+}
+
 /**
- * Auto-billing engine:
- * Only auto-generates fixed subscriptions (`billingMode !== 'variable'`).
- * Variable usage bills (like SCU campus network) wait for user confirmation / overage check.
+ * Smart Meal-First Weekly Category Budget Auto-Allocation:
+ * Sums strictly to `weeklyTotal`, prioritizing 早餐/午餐/晚餐/饮品水果 (~68%), 洗浴热水/日用 (~16%), 交通/其他 (~16%).
  */
+export function allocateMealFirstBudgets(
+  weeklyTotal: number,
+  categories: Category[]
+): Record<string, number> {
+  if (weeklyTotal <= 0) return {};
+  const expCats = categories.filter((c) => c.type === 'expense' && c.id !== 'exp_subscription');
+  const catIds = new Set(expCats.map((c) => c.id));
+
+  const weights: { id: string; ratio: number }[] = [
+    { id: 'exp_lunch', ratio: 0.26 },
+    { id: 'exp_dinner', ratio: 0.26 },
+    { id: 'exp_breakfast', ratio: 0.11 },
+    { id: 'exp_snack', ratio: 0.05 },
+    { id: 'exp_fruit', ratio: 0.05 },
+    { id: 'exp_hotwater', ratio: 0.04 },
+    { id: 'exp_daily', ratio: 0.10 },
+    { id: 'exp_transport', ratio: 0.05 },
+    { id: 'exp_other', ratio: 0.08 },
+  ].filter((w) => catIds.has(w.id));
+
+  if (weights.length === 0) {
+    return { [expCats[0]?.id || 'exp_other']: weeklyTotal };
+  }
+
+  const totalRatio = weights.reduce((s, w) => s + w.ratio, 0);
+  const result: Record<string, number> = {};
+  let allocatedSum = 0;
+
+  for (let i = 0; i < weights.length; i++) {
+    const w = weights[i];
+    if (i === weights.length - 1) {
+      result[w.id] = Math.max(0, Number((weeklyTotal - allocatedSum).toFixed(2)));
+    } else {
+      const val = Math.floor((weeklyTotal * (w.ratio / totalRatio)));
+      result[w.id] = val;
+      allocatedSum += val;
+    }
+  }
+  return result;
+}
+
 export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Date()): AppData {
   const todayYMD = formatDateYMD(today);
   const currentYM = formatMonthYM(today);
   const processedSet = new Set(data.processedBillingKeys || []);
+  let currentAccounts = data.balanceAccounts;
   const newTransactions: Transaction[] = [];
   let changed = false;
 
   for (const sub of data.subscriptions) {
     if (sub.status !== 'active') continue;
-    if (sub.billingMode === 'variable') continue; // Do not auto-charge variable usage items!
+    if (sub.billingMode === 'variable') continue;
 
     const [sy, sm] = (sub.startMonth || currentYM).split('-').map(Number);
     const [cy, cm] = currentYM.split('-').map(Number);
@@ -164,7 +371,7 @@ export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Da
       if (processedSet.has(periodKey)) continue;
 
       const cnyAmount = convertToCNY(sub.amount, sub.currency, data.exchangeRates.ratesToCNY);
-      newTransactions.push({
+      const rawTx: Transaction = {
         id: `tx_auto_${periodKey}_${Date.now().toString(36)}`,
         type: 'expense',
         amount: cnyAmount,
@@ -172,12 +379,23 @@ export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Da
         originalCurrency: sub.currency !== 'CNY' ? sub.currency : undefined,
         categoryId: sub.categoryId || 'exp_subscription',
         date: billDateStr,
-        note: `${sub.name}（自动扣费${sub.currency !== 'CNY' ? ` ${CURRENCY_META[sub.currency].symbol}${sub.amount}` : ''}）`,
+        note: `${sub.name}（自动扣费${
+          sub.currency !== 'CNY' ? ` ${CURRENCY_META[sub.currency].symbol}${sub.amount}` : ''
+        }）`,
         paymentMethodId: sub.paymentMethodId,
         subscriptionId: sub.id,
         billingPeriodKey: periodKey,
         createdAt: Date.now(),
-      });
+      };
+
+      const deducted = deductBalanceForTx(
+        currentAccounts,
+        rawTx,
+        data.paymentMethods,
+        data.exchangeRates.ratesToCNY
+      );
+      currentAccounts = deducted.accounts;
+      newTransactions.push(deducted.tx);
       processedSet.add(periodKey);
       changed = true;
     }
@@ -186,6 +404,7 @@ export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Da
   if (!changed) return data;
   return {
     ...data,
+    balanceAccounts: currentAccounts,
     transactions: [...newTransactions, ...data.transactions],
     processedBillingKeys: Array.from(processedSet),
   };
@@ -208,18 +427,21 @@ export function createDefaultSavingsConfig(): SavingsConfig {
 }
 
 export function createInitialAppData(): AppData {
+  const cats = DEFAULT_CATEGORIES;
   return {
-    version: 2,
+    version: 3,
     theme: 'light',
     monthlyCalcMode: 'actual',
-    categories: DEFAULT_CATEGORIES,
-    paymentMethods: DEFAULT_PAYMENT_METHODS,
+    lastPaymentMethodId: 'pm_bal_campus',
+    categories: cats,
+    paymentMethods: DEFAULT_DIRECT_PAYMENT_METHODS,
+    balanceAccounts: DEFAULT_BALANCE_ACCOUNTS,
     transactions: [],
     subscriptions: [],
     budgets: {
-      weeklyTotal: 500,
-      monthlyTotal: 2500,
-      categoryWeekly: {},
+      weeklyTotal: 350,
+      monthlyTotal: 1800,
+      categoryWeekly: allocateMealFirstBudgets(350, cats),
     },
     exchangeRates: {
       ratesToCNY: { ...DEFAULT_RATES_TO_CNY },
@@ -239,19 +461,86 @@ export function loadAppData(): AppData {
     const init = createInitialAppData();
     const defaultSav = createDefaultSavingsConfig();
 
-    // Ensure any newly added system payment methods (like 川大一卡通) exist
-    const existingPms = parsed.paymentMethods?.length ? [...parsed.paymentMethods] : init.paymentMethods;
-    if (!existingPms.some((p) => p.id === 'pm_campus')) {
-      existingPms.splice(2, 0, { id: 'pm_campus', name: '川大一卡通', color: '#C96F6F' });
+    // Migrate categories: ensure 洗浴热水 exists
+    const cats = parsed.categories?.length ? [...parsed.categories] : [...init.categories];
+    if (!cats.some((c) => c.id === 'exp_hotwater')) {
+      const fruitIdx = cats.findIndex((c) => c.id === 'exp_fruit');
+      cats.splice(fruitIdx >= 0 ? fruitIdx + 1 : 5, 0, {
+        id: 'exp_hotwater',
+        name: '洗浴热水',
+        type: 'expense',
+        icon: 'Droplets',
+        color: '#68A4B8',
+        isSystem: true,
+        defaultChannelId: 'pm_bal_campus',
+      });
+    }
+
+    // Migrate direct payment methods according to user's finalized list:
+    // 1. Rename 储蓄卡 -> 银行卡; 2. Rename Visa外币卡 -> Visa & add 万事达 + 花呗/信用付; 3. Move 校园卡/川大一卡通 to BalanceAccount(bal_campus)
+    let pms: PaymentMethod[] = parsed.paymentMethods?.length
+      ? parsed.paymentMethods
+          .filter((p) => p.id !== 'pm_campus' && p.id !== 'pm_bal_campus' && p.id !== 'pm_credit')
+          .map((p) => {
+            if (p.id === 'pm_bank') return { ...p, name: '银行卡' };
+            if (p.id === 'pm_visa') return { ...p, name: 'Visa' };
+            return p;
+          })
+      : [...DEFAULT_DIRECT_PAYMENT_METHODS];
+
+    for (const defPm of DEFAULT_DIRECT_PAYMENT_METHODS) {
+      if (!pms.some((p) => p.id === defPm.id)) {
+        pms.push(defPm);
+      }
+    }
+
+    // Migrate Balance Accounts: ensure all 5 preset balance accounts exist unless user already initialized v3+
+    let balAccounts: BalanceAccount[] = Array.isArray(parsed.balanceAccounts)
+      ? parsed.balanceAccounts.map((b) =>
+          b.id === 'bal_campus' ? { ...b, name: b.name.replace('川大校园卡', '校园卡').replace('一卡通', '校园卡'), pinnedTopLevel: true } : b
+        )
+      : [...DEFAULT_BALANCE_ACCOUNTS];
+
+    if (!parsed.version || parsed.version < 3) {
+      for (const defBal of DEFAULT_BALANCE_ACCOUNTS) {
+        if (!balAccounts.some((b) => b.id === defBal.id)) {
+          balAccounts.push(defBal);
+        }
+      }
+    }
+
+    // Migrate legacy transaction/subscription paymentMethodId 'pm_campus' -> 'pm_bal_campus'
+    const txs = (Array.isArray(parsed.transactions) ? parsed.transactions : []).map((t) =>
+      t.paymentMethodId === 'pm_campus' ? { ...t, paymentMethodId: 'pm_bal_campus' } : t
+    );
+    const subs = (Array.isArray(parsed.subscriptions) ? parsed.subscriptions : []).map((s) =>
+      s.paymentMethodId === 'pm_campus' ? { ...s, paymentMethodId: 'pm_bal_campus' } : s
+    );
+
+    const weeklyTotal = parsed.budgets?.weeklyTotal ?? init.budgets.weeklyTotal;
+    let catWeekly = { ...(parsed.budgets?.categoryWeekly || {}) };
+    if (Object.keys(catWeekly).length === 0 && weeklyTotal > 0) {
+      catWeekly = allocateMealFirstBudgets(weeklyTotal, cats);
     }
 
     const merged: AppData = {
       ...init,
       ...parsed,
+      version: 3,
+      lastPaymentMethodId:
+        parsed.lastPaymentMethodId === 'pm_campus'
+          ? 'pm_bal_campus'
+          : parsed.lastPaymentMethodId || 'pm_wechat',
+      categories: cats,
+      paymentMethods: pms,
+      balanceAccounts: balAccounts,
+      transactions: txs,
+      subscriptions: subs,
       budgets: {
         ...init.budgets,
         ...(parsed.budgets || {}),
-        categoryWeekly: { ...(parsed.budgets?.categoryWeekly || {}) },
+        weeklyTotal,
+        categoryWeekly: catWeekly,
       },
       exchangeRates: {
         ...init.exchangeRates,
@@ -267,10 +556,6 @@ export function loadAppData(): AppData {
           ...(parsed.savings?.reminder || {}),
         },
       },
-      categories: parsed.categories?.length ? parsed.categories : init.categories,
-      paymentMethods: existingPms,
-      transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-      subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
       processedBillingKeys: Array.isArray(parsed.processedBillingKeys) ? parsed.processedBillingKeys : [],
     };
     return applyAutoSubscriptionBilling(merged);
@@ -287,7 +572,6 @@ export function saveAppData(data: AppData): void {
   }
 }
 
-/** Bridge helper: configure Android native savings notification schedule */
 export function syncSavingsReminderToNative(
   reminder: SavingsReminderConfig,
   monthlyGoal: number
@@ -306,7 +590,7 @@ export function syncSavingsReminderToNative(
       bridge.configureSavingsReminder(JSON.stringify(payload));
     }
   } catch {
-    // ignore on web
+    // ignore
   }
 }
 
@@ -455,6 +739,9 @@ export function validateAndNormalizeBackup(rawText: string): AppData {
       ...(parsed.exchangeRates || {}),
       ratesToCNY: { ...DEFAULT_RATES_TO_CNY, ...(parsed.exchangeRates?.ratesToCNY || {}) },
     },
+    balanceAccounts: Array.isArray(parsed.balanceAccounts)
+      ? parsed.balanceAccounts
+      : init.balanceAccounts,
     savings: {
       ...defSav,
       ...(parsed.savings || {}),
@@ -476,19 +763,68 @@ export function buildSampleDemoData(today: Date = new Date()): AppData {
   const d2 = week.days[2];
   const d3 = week.days[Math.min(3, week.days.indexOf(formatDateYMD(today)) >= 0 ? week.days.indexOf(formatDateYMD(today)) : 3)];
 
+  const balanceAccounts: BalanceAccount[] = base.balanceAccounts.map((b) => {
+    if (b.id === 'bal_campus') {
+      return {
+        ...b,
+        balance: 146.5,
+        logs: [
+          { id: 'bl_1', type: 'recharge', amount: 200, balanceAfter: 200, date: `${ym}-01`, note: '月初充校园卡', createdAt: Date.now() - 86400000 * 10 },
+        ],
+      };
+    }
+    if (b.id === 'bal_jp_node') {
+      return {
+        ...b,
+        balance: 24,
+        logs: [
+          { id: 'bl_2', type: 'recharge', amount: 30, balanceAfter: 30, date: `${prevYM}-20`, note: '官网充值 $30', createdAt: Date.now() - 86400000 * 20 },
+        ],
+      };
+    }
+    if (b.id === 'bal_deepseek') {
+      return {
+        ...b,
+        balance: 38.4,
+        toppedUpBalance: 38.4,
+        grantedBalance: 0,
+        lastSyncedBalance: 38.4,
+        lastSyncTime: '示例演示余额',
+      };
+    }
+    return b;
+  });
+
   const subscriptions: SubscriptionItem[] = [
+    {
+      id: 'sub_jp_node',
+      name: '日本节点 ($6/月)',
+      icon: 'Globe',
+      color: '#6E7FE0',
+      billingMode: 'fixed',
+      amount: 6,
+      currency: 'USD',
+      cycle: 'monthly',
+      billingDay: 1,
+      startMonth: ym,
+      paymentMethodId: 'pm_bal_jp_node',
+      categoryId: 'exp_subscription',
+      status: 'active',
+      note: '自动从日本节点预充余额扣款',
+      createdAt: Date.now() - 86400000 * 15,
+    },
     {
       id: 'sub_scu_net',
       name: '川大校园网（按量）',
       icon: 'Wifi',
       color: '#5B8FD9',
       billingMode: 'variable',
-      amount: 15,
+      amount: 0,
       currency: 'CNY',
       cycle: 'monthly',
       billingDay: 28,
       startMonth: ym,
-      paymentMethodId: 'pm_campus',
+      paymentMethodId: 'pm_bal_scu_net',
       categoryId: 'exp_subscription',
       status: 'active',
       note: '超出90小时免费额度按 0.2元/小时 结算',
@@ -515,64 +851,65 @@ export function buildSampleDemoData(today: Date = new Date()): AppData {
       note: 'Google One AI Premium',
       createdAt: Date.now() - 86400000 * 20,
     },
-    {
-      id: 'sub_mobile',
-      name: '手机话费月租',
-      icon: 'Smartphone',
-      color: '#6AA59A',
-      billingMode: 'fixed',
-      amount: 39,
-      currency: 'CNY',
-      cycle: 'monthly',
-      billingDay: 1,
-      startMonth: prevYM,
-      paymentMethodId: 'pm_wechat',
-      categoryId: 'exp_subscription',
-      status: 'active',
-      note: '5G 流量套餐',
-      createdAt: Date.now() - 86400000 * 25,
-    },
   ];
 
   const transactions: Transaction[] = [
     {
       id: 'tx_demo_1',
       type: 'expense',
-      amount: 9.5,
+      amount: 7.5,
       categoryId: 'exp_breakfast',
       date: d3,
-      note: '豆浆 + 鲜肉包',
-      paymentMethodId: 'pm_wechat',
+      note: '食堂豆浆 + 包子',
+      paymentMethodId: 'pm_bal_campus',
+      deductedBalanceId: 'bal_campus',
+      deductedNativeAmount: 7.5,
       createdAt: Date.now() - 3600000 * 5,
+    },
+    {
+      id: 'tx_demo_hw',
+      type: 'expense',
+      amount: 1.8,
+      categoryId: 'exp_hotwater',
+      date: d3,
+      note: '寝室洗澡刷热水',
+      paymentMethodId: 'pm_bal_campus',
+      deductedBalanceId: 'bal_campus',
+      deductedNativeAmount: 1.8,
+      createdAt: Date.now() - 3600000 * 2,
     },
     {
       id: 'tx_demo_2',
       type: 'expense',
-      amount: 22,
+      amount: 16,
       categoryId: 'exp_lunch',
       date: d2,
       note: '江安食堂二楼自选餐',
-      paymentMethodId: 'pm_campus',
+      paymentMethodId: 'pm_bal_campus',
+      deductedBalanceId: 'bal_campus',
+      deductedNativeAmount: 16,
       createdAt: Date.now() - 86400000,
     },
     {
       id: 'tx_demo_3',
       type: 'expense',
-      amount: 45.8,
+      amount: 42,
       categoryId: 'exp_daily',
       date: d1,
       note: '抽纸一提 + 洗衣液',
-      paymentMethodId: 'pm_alipay',
+      paymentMethodId: 'pm_wechat',
       createdAt: Date.now() - 86400000 * 2,
     },
     {
       id: 'tx_demo_4',
       type: 'expense',
-      amount: 32,
+      amount: 28.2,
       categoryId: 'exp_dinner',
       date: d0,
       note: '番茄牛腩米线',
-      paymentMethodId: 'pm_wechat',
+      paymentMethodId: 'pm_bal_campus',
+      deductedBalanceId: 'bal_campus',
+      deductedNativeAmount: 28.2,
       createdAt: Date.now() - 86400000 * 3,
     },
     {
@@ -589,16 +926,14 @@ export function buildSampleDemoData(today: Date = new Date()): AppData {
 
   const seeded: AppData = {
     ...base,
+    lastPaymentMethodId: 'pm_bal_campus',
+    balanceAccounts,
     subscriptions,
     transactions,
     budgets: {
       weeklyTotal: 350,
       monthlyTotal: 1700,
-      categoryWeekly: {
-        exp_lunch: 110,
-        exp_dinner: 120,
-        exp_daily: 80,
-      },
+      categoryWeekly: allocateMealFirstBudgets(350, base.categories),
     },
     savings: {
       monthlyGoal: 500,

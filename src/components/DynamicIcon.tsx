@@ -1,23 +1,33 @@
 import React from 'react';
 import {
-  Croissant, Utensils, Soup, Coffee, Apple,
-  ShoppingBag, TrainFront, Shirt, Gamepad2, Smartphone,
-  Home, HeartPulse, Gift, BookOpen, Dumbbell,
-  Repeat, Sparkles, Bot, Cpu, Tv,
-  Music, Cloud, Film, HardDrive, Code2,
-  Wifi, Zap, PiggyBank, Wallet, Coins,
-  Briefcase, RotateCcw, PlusCircle, MoreHorizontal, Plane, Cat, Scissors,
+  Croissant, Utensils, Soup, Coffee, Apple, Pizza, IceCream,
+  Sandwich, CupSoda, Beer, Cake, Flame,
+  Droplets, ShoppingBag, ShoppingCart, Package, Shirt, Scissors,
+  Umbrella, Key, Home, Bed, Bath, WashingMachine,
+  GraduationCap, BookOpen, PenTool, Library, Printer, NotebookPen, Briefcase,
+  Bot, Brain, Cpu, Code2, Server, Globe, Wifi, Zap,
+  Smartphone, Laptop, HardDrive, Headphones, Camera, Cloud,
+  TrainFront, Bus, Car, Bike, Plane, MapPin, Compass,
+  Gamepad2, Tv, Film, Music, Ticket, Dumbbell, HeartPulse,
+  Pill, Stethoscope, Gift, Heart, Users, Cat, Dog,
+  CreditCard, Wallet, Coins, PiggyBank, Repeat, Sparkles, Star,
+  RotateCcw, PlusCircle, MoreHorizontal,
   LucideProps
 } from 'lucide-react';
 
 const ICON_MAP: Record<string, React.FC<LucideProps>> = {
-  Croissant, Utensils, Soup, Coffee, Apple,
-  ShoppingBag, TrainFront, Shirt, Gamepad2, Smartphone,
-  Home, HeartPulse, Gift, BookOpen, Dumbbell,
-  Repeat, Sparkles, Bot, Cpu, Tv,
-  Music, Cloud, Film, HardDrive, Code2,
-  Wifi, Zap, PiggyBank, Wallet, Coins,
-  Briefcase, RotateCcw, PlusCircle, MoreHorizontal, Plane, Cat, Scissors,
+  Croissant, Utensils, Soup, Coffee, Apple, Pizza, IceCream,
+  Sandwich, CupSoda, Beer, Cake, Flame,
+  Droplets, ShoppingBag, ShoppingCart, Package, Shirt, Scissors,
+  Umbrella, Key, Home, Bed, Bath, WashingMachine,
+  GraduationCap, BookOpen, PenTool, Library, Printer, NotebookPen, Briefcase,
+  Bot, Brain, Cpu, Code2, Server, Globe, Wifi, Zap,
+  Smartphone, Laptop, HardDrive, Headphones, Camera, Cloud,
+  TrainFront, Bus, Car, Bike, Plane, MapPin, Compass,
+  Gamepad2, Tv, Film, Music, Ticket, Dumbbell, HeartPulse,
+  Pill, Stethoscope, Gift, Heart, Users, Cat, Dog,
+  CreditCard, Wallet, Coins, PiggyBank, Repeat, Sparkles, Star,
+  RotateCcw, PlusCircle, MoreHorizontal,
 };
 
 interface Props extends LucideProps {

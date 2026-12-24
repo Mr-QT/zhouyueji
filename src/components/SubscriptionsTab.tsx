@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   RefreshCw,
@@ -14,6 +14,9 @@ import {
   Globe,
   Calculator,
   ExternalLink,
+  Bot,
+  KeyRound,
+  Settings,
 } from 'lucide-react';
 import {
   AppData,
@@ -39,10 +42,20 @@ import {
   getCycleLabel,
   getMonthlyEquivalentCNY,
   getNextBillingInfo,
+  getUnifiedChannels,
   openPortalUrl,
 } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
+import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
+
+interface ScrapedCampusData {
+  balance?: number | null;
+  usedHours?: number | null;
+  leftHours?: number | null;
+  usedFlowMB?: number | null;
+  rawPreview?: string;
+}
 
 interface Props {
   data: AppData;
@@ -50,7 +63,11 @@ interface Props {
   onDeleteSubscription: (id: string) => void;
   onChangeStatus: (id: string, status: SubscriptionStatus) => void;
   onSettleVariableBill: (sub: SubscriptionItem, actualAmountCNY: number, noteDetail: string) => void;
+  onScrapedCampusBalance: (balanceCNY: number) => void;
+  onSaveDeepSeekKeyAndSync: (apiKey: string) => Promise<void>;
+  syncingDeepSeek: boolean;
   onUpdateExchangeRates: (cfg: ExchangeRateConfig) => void;
+  onOpenSettings: () => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -60,7 +77,11 @@ export const SubscriptionsTab: React.FC<Props> = ({
   onDeleteSubscription,
   onChangeStatus,
   onSettleVariableBill,
+  onScrapedCampusBalance,
+  onSaveDeepSeekKeyAndSync,
+  syncingDeepSeek,
   onUpdateExchangeRates,
+  onOpenSettings,
   onShowToast,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | SubscriptionStatus>('all');
@@ -68,11 +89,13 @@ export const SubscriptionsTab: React.FC<Props> = ({
   const [editingSub, setEditingSub] = useState<SubscriptionItem | null>(null);
   const [isRateModalOpen, setIsRateModalOpen] = useState(false);
   const [settlingSub, setSettlingSub] = useState<SubscriptionItem | null>(null);
+  const [isDeepSeekModalOpen, setIsDeepSeekModalOpen] = useState(false);
   const [refreshingRates, setRefreshingRates] = useState(false);
 
   useBackClose(isModalOpen, () => setIsModalOpen(false));
   useBackClose(isRateModalOpen, () => setIsRateModalOpen(false));
   useBackClose(Boolean(settlingSub), () => setSettlingSub(null));
+  useBackClose(isDeepSeekModalOpen, () => setIsDeepSeekModalOpen(false));
 
   // Add/Edit Modal form state
   const [name, setName] = useState('');
@@ -84,7 +107,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
   const [cycle, setCycle] = useState<BillingCycle>('monthly');
   const [billingDay, setBillingDay] = useState<number>(1);
   const [startMonth, setStartMonth] = useState<string>(formatMonthYM(new Date()));
-  const [paymentMethodId, setPaymentMethodId] = useState<string>('pm_wechat');
+  const [paymentMethodId, setPaymentMethodId] = useState<string>(data.lastPaymentMethodId || 'pm_wechat');
   const [status, setStatus] = useState<SubscriptionStatus>('active');
   const [note, setNote] = useState('');
   const [portalUrl, setPortalUrl] = useState('');
@@ -97,6 +120,68 @@ export const SubscriptionsTab: React.FC<Props> = ({
   const [settleFreeStr, setSettleFreeStr] = useState('0');
   const [settlePriceStr, setSettlePriceStr] = useState('0');
   const [settleAmountStr, setSettleAmountStr] = useState('');
+  const [scrapedSummary, setScrapedSummary] = useState<string | null>(null);
+
+  // DeepSeek Key modal state
+  const deepseekAcc = useMemo(
+    () => data.balanceAccounts.find((b) => b.provider === 'deepseek_api' || b.id === 'bal_deepseek'),
+    [data.balanceAccounts]
+  );
+  const [dsKeyDraft, setDsKeyDraft] = useState(deepseekAcc?.apiKey || '');
+
+  const currentYM = formatMonthYM(new Date());
+
+  const deepseekMonthSpent = useMemo(() => {
+    const key = `deepseek_usage_${currentYM}`;
+    const tx = data.transactions.find((t) => t.billingPeriodKey === key);
+    return tx ? tx.amount : 0;
+  }, [data.transactions, currentYM]);
+
+  // Listen for Native SCU Campus Network Scraped Result (`window.__onCampusPortalScraped`)
+  useEffect(() => {
+    (window as any).__onCampusPortalScraped = (scraped: ScrapedCampusData) => {
+      if (!scraped) return;
+      if (typeof scraped.balance === 'number' && !isNaN(scraped.balance)) {
+        onScrapedCampusBalance(scraped.balance);
+      }
+      // Find active SCU campus network variable item (or auto-target current settlingSub)
+      const targetSub =
+        settlingSub ||
+        data.subscriptions.find(
+          (s) => s.billingMode === 'variable' && (s.portalUrl?.includes('scu.edu.cn') || s.name.includes('校园网'))
+        );
+
+      const parts: string[] = [];
+      if (typeof scraped.usedHours === 'number') parts.push(`已用时长 ${scraped.usedHours} 小时`);
+      if (typeof scraped.leftHours === 'number') parts.push(`剩余时长 ${scraped.leftHours} 小时`);
+      if (typeof scraped.usedFlowMB === 'number') parts.push(`已用流量 ${scraped.usedFlowMB} MB`);
+      if (typeof scraped.balance === 'number') parts.push(`校园网余额 ¥${scraped.balance}`);
+
+      if (targetSub) {
+        const fq = targetSub.freeQuota ?? 90;
+        const up = targetSub.unitPrice ?? 0.2;
+        setSettlingSub(targetSub);
+        setSettleFreeStr(String(fq));
+        setSettlePriceStr(String(up));
+        setScrapedSummary(parts.join(' · ') || '已从页面提取套餐信息');
+
+        if (typeof scraped.usedHours === 'number') {
+          setSettleUsageStr(String(scraped.usedHours));
+          const over = Math.max(0, scraped.usedHours - fq);
+          setSettleAmountStr(String(Number((over * up).toFixed(2))));
+        } else if (typeof scraped.leftHours === 'number' && fq > 0) {
+          const used = Math.max(0, Number((fq - scraped.leftHours).toFixed(2)));
+          setSettleUsageStr(String(used));
+          setSettleAmountStr('0');
+        }
+      } else if (parts.length > 0) {
+        onShowToast(`已抓取川大校园网：${parts.join('，')}`);
+      }
+    };
+    return () => {
+      delete (window as any).__onCampusPortalScraped;
+    };
+  }, [data.subscriptions, settlingSub, onScrapedCampusBalance, onShowToast]);
 
   // Manual rate edit state
   const [draftRates, setDraftRates] = useState<Record<CurrencyCode, string>>({
@@ -110,6 +195,11 @@ export const SubscriptionsTab: React.FC<Props> = ({
 
   const rates = data.exchangeRates.ratesToCNY;
 
+  const channelMap = useMemo(
+    () => getUnifiedChannels(data.paymentMethods, data.balanceAccounts).allMap,
+    [data.paymentMethods, data.balanceAccounts]
+  );
+
   const activeSubs = useMemo(
     () => data.subscriptions.filter((s) => s.status === 'active'),
     [data.subscriptions]
@@ -119,8 +209,8 @@ export const SubscriptionsTab: React.FC<Props> = ({
     const sum = activeSubs
       .filter((s) => s.billingMode !== 'variable')
       .reduce((acc, s) => acc + getMonthlyEquivalentCNY(s, rates), 0);
-    return Number(sum.toFixed(2));
-  }, [activeSubs, rates]);
+    return Number((sum + deepseekMonthSpent).toFixed(2));
+  }, [activeSubs, rates, deepseekMonthSpent]);
 
   const variableCount = useMemo(
     () => activeSubs.filter((s) => s.billingMode === 'variable').length,
@@ -128,8 +218,15 @@ export const SubscriptionsTab: React.FC<Props> = ({
   );
 
   const yearlyFixedTotal = useMemo(
-    () => Number((monthlyFixedTotal * 12).toFixed(2)),
-    [monthlyFixedTotal]
+    () =>
+      Number(
+        (
+          activeSubs
+            .filter((s) => s.billingMode !== 'variable')
+            .reduce((acc, s) => acc + getMonthlyEquivalentCNY(s, rates), 0) * 12
+        ).toFixed(2)
+      ),
+    [activeSubs, rates]
   );
 
   const filteredSubs = useMemo(() => {
@@ -159,11 +256,8 @@ export const SubscriptionsTab: React.FC<Props> = ({
       setBillingDay(tpl.billingMode === 'variable' ? 28 : new Date().getDate());
       setStartMonth(formatMonthYM(new Date()));
       setPaymentMethodId(
-        tpl.portalUrl?.includes('scu.edu.cn')
-          ? 'pm_campus'
-          : tpl.currency === 'CNY'
-          ? 'pm_wechat'
-          : 'pm_visa'
+        tpl.defaultPaymentMethodId ||
+          (tpl.currency === 'CNY' ? data.lastPaymentMethodId || 'pm_wechat' : 'pm_visa')
       );
       setStatus('active');
       setNote(tpl.note);
@@ -181,7 +275,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       setCycle('monthly');
       setBillingDay(new Date().getDate());
       setStartMonth(formatMonthYM(new Date()));
-      setPaymentMethodId(data.paymentMethods[0]?.id || '');
+      setPaymentMethodId(data.lastPaymentMethodId || 'pm_wechat');
       setStatus('active');
       setNote('');
       setPortalUrl('');
@@ -203,7 +297,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
     setCycle(sub.cycle);
     setBillingDay(sub.billingDay);
     setStartMonth(sub.startMonth || formatMonthYM(new Date()));
-    setPaymentMethodId(sub.paymentMethodId || '');
+    setPaymentMethodId(sub.paymentMethodId || data.lastPaymentMethodId || 'pm_wechat');
     setStatus(sub.status);
     setNote(sub.note || '');
     setPortalUrl(sub.portalUrl || '');
@@ -215,6 +309,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
 
   const openSettleModal = (sub: SubscriptionItem) => {
     setSettlingSub(sub);
+    setScrapedSummary(null);
     setSettleUsageStr('');
     setSettleFreeStr(String(sub.freeQuota ?? 0));
     setSettlePriceStr(String(sub.unitPrice ?? 0));
@@ -335,81 +430,149 @@ export const SubscriptionsTab: React.FC<Props> = ({
     onShowToast('汇率微调已保存，外币订阅已重新折算');
   };
 
-  const currentYM = formatMonthYM(new Date());
-
   return (
     <div className="pb-28 px-4 pt-3 space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">周期扣费与校园网</h1>
-          <p className="text-xs text-[var(--text-secondary)]">固定订阅到期自动入账 · 校园网/水电按量结算</p>
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight">每月扣费与 API 用量</h1>
+          <p className="text-xs text-[var(--text-secondary)] truncate">
+            固定订阅 · DeepSeek API · 校园网按量结算
+          </p>
         </div>
-        <button
-          onClick={() => openNewModal()}
-          className="flex items-center gap-1 px-3.5 py-2 rounded-2xl bg-[var(--accent)] text-white text-xs font-semibold shadow-sm active:scale-95 transition-transform"
-        >
-          <Plus className="w-4 h-4" />
-          <span>新增项目</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={() => openNewModal()}
+            className="flex items-center gap-1 px-3 py-2 rounded-2xl bg-[var(--accent)] text-white text-xs font-semibold shadow-sm whitespace-nowrap active:scale-95 transition-transform"
+          >
+            <Plus className="w-4 h-4" />
+            <span>新增</span>
+          </button>
+          <button
+            onClick={onOpenSettings}
+            className="p-2 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] text-[var(--text-secondary)]"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Summary Hero Card */}
       <div className="rounded-3xl bg-gradient-to-br from-[#5B6EE1] to-[#7B8CE8] text-white p-5 shadow-md space-y-4">
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between gap-2">
           <div>
-            <div className="text-xs text-white/80">每月固定订阅总额（不含按量浮动项）</div>
+            <div className="text-xs text-white/80">每月固定订阅 + API 已用总额</div>
             <div className="text-3xl font-extrabold tracking-tight mt-1">
               {formatMoney(monthlyFixedTotal)}
               <span className="text-xs font-normal text-white/80 ml-1">/ 月</span>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-white/18 text-[11px] font-medium backdrop-blur-xs">
+          <span className="px-2.5 py-1 rounded-full bg-white/18 text-[11px] font-medium shrink-0">
             固定 {activeSubs.length - variableCount} · 按量 {variableCount}
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-white/15 text-xs">
           <div className="bg-white/12 rounded-2xl px-3 py-2">
-            <div className="text-white/75 text-[11px]">年度固定支出预估</div>
+            <div className="text-white/75 text-[11px]">年度固定订阅预估</div>
             <div className="font-bold text-sm mt-0.5">{formatMoney(yearlyFixedTotal)} / 年</div>
           </div>
-          <div className="bg-white/12 rounded-2xl px-3 py-2 flex items-center justify-between">
-            <div>
-              <div className="text-white/75 text-[11px]">美元参考汇率</div>
-              <div className="font-bold text-sm mt-0.5">1 USD ≈ ¥{rates.USD}</div>
+          <div className="bg-white/12 rounded-2xl px-3 py-2 space-y-0.5">
+            <div className="flex items-center justify-between">
+              <span className="text-white/75 text-[11px]">美元汇率</span>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={handleRefreshLiveRates}
+                  disabled={refreshingRates}
+                  className="p-1 rounded-lg bg-white/15 hover:bg-white/25"
+                  title="联网更新汇率"
+                >
+                  <RefreshCw className={`w-3 h-3 ${refreshingRates ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  onClick={openRateEditor}
+                  className="p-1 rounded-lg bg-white/15 hover:bg-white/25"
+                  title="微调汇率"
+                >
+                  <Edit3 className="w-3 h-3" />
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={handleRefreshLiveRates}
-                disabled={refreshingRates}
-                className="p-1.5 rounded-xl bg-white/15 hover:bg-white/25 transition-colors"
-                title="联网更新汇率"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshingRates ? 'animate-spin' : ''}`} />
-              </button>
-              <button
-                onClick={openRateEditor}
-                className="p-1.5 rounded-xl bg-white/15 hover:bg-white/25 transition-colors"
-                title="手动微调汇率"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-              </button>
+            <div className="font-bold text-sm">1 USD ≈ ¥{rates.USD}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* DeepSeek Open Platform Live API Usage Card */}
+      <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#4F7CAC] text-white flex items-center justify-center shrink-0 shadow-2xs">
+              <Bot className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-bold text-sm">DeepSeek 开放平台用量</span>
+                <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 text-sky-600 dark:text-sky-400 text-[10px] font-bold">
+                  API 直连
+                </span>
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                {deepseekAcc?.apiKey
+                  ? `平台可用余额 ${formatMoney(
+                      deepseekAcc.balance,
+                      deepseekAcc.currency
+                    )} · ${deepseekAcc.lastSyncTime || '已同步'}`
+                  : '接入 API Key 自动同步平台余额并统计月度用量花销'}
+              </div>
             </div>
           </div>
+
+          <div className="text-right shrink-0">
+            <div className="text-[10px] text-[var(--text-secondary)]">本月已用</div>
+            <div className="text-base font-extrabold text-[var(--text-primary)]">
+              {formatMoney(deepseekMonthSpent)}
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-2 border-t border-[var(--border-soft)] flex items-center justify-between gap-2">
+          <button
+            onClick={() => {
+              setDsKeyDraft(deepseekAcc?.apiKey || '');
+              setIsDeepSeekModalOpen(true);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>{deepseekAcc?.apiKey ? '更换 Key' : '填入 API Key'}</span>
+          </button>
+
+          {deepseekAcc?.apiKey && (
+            <button
+              onClick={() => onSaveDeepSeekKeyAndSync(deepseekAcc.apiKey!)}
+              disabled={syncingDeepSeek}
+              className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shadow-2xs"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingDeepSeek ? 'animate-spin' : ''}`} />
+              <span>刷新开放平台用量</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Quick Preset Templates Bar */}
       <div className="space-y-2">
         <div className="flex items-center justify-between px-0.5">
-          <span className="text-xs font-semibold text-[var(--text-secondary)]">热门模板（含川大校园网按量计费）</span>
+          <span className="text-xs font-semibold text-[var(--text-secondary)]">
+            热门模板（日本节点 / 川大校园网 / AI 订阅）
+          </span>
           <button
             onClick={openRateEditor}
-            className="text-[11px] text-[var(--accent)] flex items-center gap-1 font-medium"
+            className="text-[11px] text-[var(--accent)] flex items-center gap-1 font-medium shrink-0"
           >
             <Globe className="w-3 h-3" />
-            <span>多币种汇率微调</span>
+            <span>汇率设置</span>
           </button>
         </div>
         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -441,7 +604,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       </div>
 
       {/* Status Filter Tabs */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {(
           [
             { key: 'all', label: `全部 (${data.subscriptions.length})` },
@@ -453,7 +616,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
           <button
             key={tab.key}
             onClick={() => setStatusFilter(tab.key)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+            className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
               statusFilter === tab.key
                 ? 'bg-[var(--accent)] text-white shadow-xs'
                 : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-soft)]'
@@ -472,7 +635,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
           </div>
           <div className="text-sm font-semibold">暂无周期扣费项目</div>
           <p className="text-xs text-[var(--text-secondary)]">
-            点击上方「川大校园网（按量）」「Gemini Pro」「话费」等模板可一键添加。
+            点击上方「日本节点」「川大校园网」「Gemini Pro」等模板可一键添加。
           </p>
         </div>
       ) : (
@@ -482,7 +645,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
             const cnyFull = convertToCNY(sub.amount, sub.currency, rates);
             const monthlyEq = getMonthlyEquivalentCNY(sub, rates);
             const nextInfo = getNextBillingInfo(sub);
-            const pm = data.paymentMethods.find((p) => p.id === sub.paymentMethodId);
+            const ch = sub.paymentMethodId ? channelMap.get(sub.paymentMethodId) : undefined;
             const periodKey = `${sub.id}_${currentYM}`;
             const billedThisMonth = data.processedBillingKeys.includes(periodKey);
             const settledTx = isVar
@@ -529,12 +692,12 @@ export const SubscriptionsTab: React.FC<Props> = ({
                               }`
                             : `${getCycleLabel(sub.cycle)} · 每期 ${sub.billingDay} 号`}
                         </span>
-                        {pm && (
+                        {ch && (
                           <span
                             className="px-1.5 py-0.2 rounded text-[10px] font-medium"
-                            style={{ backgroundColor: `${pm.color}1C`, color: pm.color }}
+                            style={{ backgroundColor: `${ch.color}1C`, color: ch.color }}
                           >
-                            {pm.name}
+                            {ch.name}
                           </span>
                         )}
                       </div>
@@ -597,7 +760,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                           </span>
                         ) : (
                           <span className="text-amber-600 dark:text-amber-400 font-medium truncate">
-                            待核对本月实际用量扣费
+                            待核对本月实际用量
                           </span>
                         )}
                       </div>
@@ -605,11 +768,11 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       <div className="flex items-center gap-1.5 shrink-0">
                         {sub.portalUrl && (
                           <button
-                            onClick={() => openPortalUrl(sub.portalUrl!, `${sub.name} · 自助查账`)}
+                            onClick={() => openPortalUrl(sub.portalUrl!, `${sub.name}`)}
                             className="px-2.5 py-1 rounded-lg bg-[var(--accent)]/12 text-[var(--accent)] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
                           >
                             <ExternalLink className="w-3 h-3 shrink-0" />
-                            <span>查校园网</span>
+                            <span>查校园网并抓取</span>
                           </button>
                         )}
                         <button
@@ -617,7 +780,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                           className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shadow-2xs"
                         >
                           <Calculator className="w-3 h-3 shrink-0" />
-                          <span>{billedThisMonth ? '重填本期' : '结算本期'}</span>
+                          <span>{billedThisMonth ? '重填' : '结算'}</span>
                         </button>
                       </div>
                     </>
@@ -682,7 +845,51 @@ export const SubscriptionsTab: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Variable Usage Bill Settlement Modal (e.g. SCU Campus Network) */}
+      {/* DeepSeek API Key Configuration Modal */}
+      {isDeepSeekModalOpen && (
+        <div
+          onClick={() => setIsDeepSeekModalOpen(false)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold">接入 DeepSeek 开放平台</h3>
+              <button
+                onClick={() => setIsDeepSeekModalOpen(false)}
+                className="p-1.5 rounded-full text-[var(--text-secondary)]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              粘贴来自 <strong>platform.deepseek.com</strong> 的 API Key（仅存于本机）。每次同步将自动获取开放平台实时余额，并将余额消耗量自动计入本月 DeepSeek 用量支出！
+            </p>
+            <input
+              type="password"
+              value={dsKeyDraft}
+              onChange={(e) => setDsKeyDraft(e.target.value)}
+              placeholder="sk-..."
+              className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-mono outline-none"
+            />
+            <button
+              onClick={async () => {
+                await onSaveDeepSeekKeyAndSync(dsKeyDraft);
+                setIsDeepSeekModalOpen(false);
+              }}
+              disabled={!dsKeyDraft.trim() || syncingDeepSeek}
+              className="w-full py-3 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white text-xs font-bold shadow-md flex items-center justify-center gap-1.5"
+            >
+              <RefreshCw className={`w-4 h-4 ${syncingDeepSeek ? 'animate-spin' : ''}`} />
+              <span>连接并同步实时余额</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Variable Usage Bill Settlement Modal */}
       {settlingSub && (
         <div
           onClick={() => setSettlingSub(null)}
@@ -692,38 +899,41 @@ export const SubscriptionsTab: React.FC<Props> = ({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4"
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold">结算本月 · {settlingSub.name}</h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold truncate">结算本月 · {settlingSub.name}</h3>
                 <p className="text-[11px] text-[var(--text-secondary)]">
                   结算月份：{currentYM}（按实际超额扣费入账）
                 </p>
               </div>
               <button
                 onClick={() => setSettlingSub(null)}
-                className="p-1.5 rounded-full text-[var(--text-secondary)]"
+                className="p-1.5 rounded-full text-[var(--text-secondary)] shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {scrapedSummary && (
+              <div className="px-3 py-2 rounded-xl bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
+                ⚡ 已自动抓取：{scrapedSummary}
+              </div>
+            )}
+
             {settlingSub.portalUrl && (
               <button
-                onClick={() =>
-                  openPortalUrl(settlingSub.portalUrl!, `${settlingSub.name} · 自助查账`)
-                }
+                onClick={() => openPortalUrl(settlingSub.portalUrl!, `${settlingSub.name}`)}
                 className="w-full py-2.5 px-3 rounded-2xl bg-[var(--accent)]/12 text-[var(--accent)] text-xs font-bold flex items-center justify-center gap-1.5"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>在内置窗口打开川大校园网自服务查本月时长/扣费</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                <span>打开川大校园网点「我的套餐」一键抓取时长与余额</span>
               </button>
             )}
 
-            {/* Overage Usage Calculator */}
             <div className="p-3.5 rounded-2xl bg-[var(--bg-subtle)]/70 space-y-2.5">
               <div className="text-xs font-bold flex items-center gap-1.5">
-                <Calculator className="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>超额用量换算器（输入总用量自动算钱）</span>
+                <Calculator className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                <span>超额用量换算器（输入或抓取总用量自动算钱）</span>
               </div>
               <div className="grid grid-cols-3 gap-2 text-xs">
                 <div>
@@ -738,7 +948,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       handleUsageInputChange(e.target.value, settleFreeStr, settlePriceStr)
                     }
                     placeholder="如 125"
-                    className="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-card)] font-bold outline-none"
+                    className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-[var(--bg-card)] font-bold outline-none"
                   />
                 </div>
                 <div>
@@ -751,7 +961,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                     onChange={(e) =>
                       handleUsageInputChange(settleUsageStr, e.target.value, settlePriceStr)
                     }
-                    className="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-card)] font-semibold outline-none"
+                    className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-[var(--bg-card)] font-semibold outline-none"
                   />
                 </div>
                 <div>
@@ -765,16 +975,15 @@ export const SubscriptionsTab: React.FC<Props> = ({
                     onChange={(e) =>
                       handleUsageInputChange(settleUsageStr, settleFreeStr, e.target.value)
                     }
-                    className="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-card)] font-semibold outline-none"
+                    className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-[var(--bg-card)] font-semibold outline-none"
                   />
                 </div>
               </div>
             </div>
 
-            {/* Direct Actual Fee Input */}
             <div>
               <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1">
-                本月实际应扣金额 (¥，也可直接手填查到的扣费)
+                本月实际应扣金额 (¥)
               </label>
               <input
                 type="number"
@@ -782,7 +991,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                 value={settleAmountStr}
                 onChange={(e) => setSettleAmountStr(e.target.value)}
                 placeholder="输入本月实际扣费金额"
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-base font-extrabold outline-none"
+                className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-base font-extrabold outline-none"
               />
             </div>
 
@@ -838,7 +1047,6 @@ export const SubscriptionsTab: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Fixed vs Variable Mode Switcher */}
             <div className="grid grid-cols-2 rounded-2xl bg-[var(--bg-subtle)] p-1 text-xs">
               <button
                 onClick={() => setBillingMode('fixed')}
@@ -862,7 +1070,6 @@ export const SubscriptionsTab: React.FC<Props> = ({
               </button>
             </div>
 
-            {/* Name & Icon preview */}
             <div className="flex items-center gap-3">
               <div
                 className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-sm"
@@ -877,9 +1084,9 @@ export const SubscriptionsTab: React.FC<Props> = ({
                 placeholder={
                   billingMode === 'variable'
                     ? '名称（如：川大校园网、寝室电费）'
-                    : '订阅名称（如 Gemini Pro、话费月租）'
+                    : '订阅名称（如 日本节点、Gemini Pro）'
                 }
-                className="flex-1 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-semibold outline-none"
+                className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-semibold outline-none"
               />
             </div>
 
@@ -895,8 +1102,8 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       step="0.01"
                       value={amountStr}
                       onChange={(e) => setAmountStr(e.target.value)}
-                      placeholder="19.99"
-                      className="w-full px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
+                      placeholder="6.00"
+                      className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
                     />
                   </div>
                   <div className="col-span-2">
@@ -906,7 +1113,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                     <select
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                      className="w-full px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-semibold outline-none"
+                      className="w-full min-w-0 px-3 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-semibold outline-none"
                     >
                       {(Object.keys(CURRENCY_META) as CurrencyCode[]).map((code) => (
                         <option key={code} value={code}>
@@ -918,14 +1125,14 @@ export const SubscriptionsTab: React.FC<Props> = ({
                 </div>
 
                 {currency !== 'CNY' && parseFloat(amountStr) > 0 && (
-                  <div className="text-xs text-[var(--accent)] bg-[var(--accent)]/10 px-3 py-2 rounded-xl flex items-center justify-between">
+                  <div className="text-xs text-[var(--accent)] bg-[var(--accent)]/10 px-3 py-2 rounded-xl flex items-center justify-between gap-2">
                     <span>
-                      按当前汇率 (1 {currency} = ¥{rates[currency]}) 折算：
+                      折算约：
                       <strong>
                         {formatMoney(convertToCNY(parseFloat(amountStr), currency, rates))}
                       </strong>
                     </span>
-                    <button onClick={openRateEditor} className="underline font-semibold">
+                    <button onClick={openRateEditor} className="underline font-semibold shrink-0">
                       微调汇率
                     </button>
                   </div>
@@ -963,13 +1170,12 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       max={31}
                       value={billingDay}
                       onChange={(e) => setBillingDay(Number(e.target.value))}
-                      className="w-full px-3.5 py-2 rounded-2xl bg-[var(--bg-subtle)] text-sm font-semibold outline-none"
+                      className="w-full min-w-0 px-3.5 py-2 rounded-2xl bg-[var(--bg-subtle)] text-sm font-semibold outline-none"
                     />
                   </div>
                 </div>
               </>
             ) : (
-              /* Variable Usage Configuration Fields */
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-2">
                   <div>
@@ -981,7 +1187,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       value={freeQuotaStr}
                       onChange={(e) => setFreeQuotaStr(e.target.value)}
                       placeholder="如 90"
-                      className="w-full px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
+                      className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
                     />
                   </div>
                   <div>
@@ -994,7 +1200,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       value={unitPriceStr}
                       onChange={(e) => setUnitPriceStr(e.target.value)}
                       placeholder="如 0.2"
-                      className="w-full px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
+                      className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
                     />
                   </div>
                   <div>
@@ -1005,8 +1211,8 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       type="text"
                       value={unitName}
                       onChange={(e) => setUnitName(e.target.value)}
-                      placeholder="小时/度/GB"
-                      className="w-full px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
+                      placeholder="小时/度"
+                      className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
                     />
                   </div>
                 </div>
@@ -1022,7 +1228,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       max={31}
                       value={billingDay}
                       onChange={(e) => setBillingDay(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
+                      className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
                     />
                   </div>
                   <div>
@@ -1034,57 +1240,49 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       value={portalUrl}
                       onChange={(e) => setPortalUrl(e.target.value)}
                       placeholder="https://serv.scu.edu.cn/"
-                      className="w-full px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs outline-none"
+                      className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs outline-none"
                     />
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Payment Method */}
+            {/* Unified Deduction Channel Selector (Includes Visa, 万事达, 日本节点余额, 校园卡...) */}
             <div>
               <label className="text-[11px] text-[var(--text-secondary)] block mb-1.5">
-                绑定扣费渠道标签
+                扣款渠道（若选预充值余额账户，到期将自动扣减对应余额）
               </label>
-              <div className="flex flex-wrap gap-1.5">
-                {data.paymentMethods.map((pm) => (
-                  <button
-                    key={pm.id}
-                    onClick={() => setPaymentMethodId(pm.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
-                      paymentMethodId === pm.id
-                        ? 'text-white shadow-xs'
-                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-                    }`}
-                    style={paymentMethodId === pm.id ? { backgroundColor: pm.color } : undefined}
-                  >
-                    {pm.name}
-                  </button>
-                ))}
-              </div>
+              <ChannelSelectorTrigger
+                selectedId={paymentMethodId}
+                onSelect={setPaymentMethodId}
+                directMethods={data.paymentMethods}
+                balanceAccounts={data.balanceAccounts}
+              />
             </div>
 
-            {/* Color & Icon Picker */}
+            {/* Color & Icon Picker (Multi-row Grid, Zero Horizontal Clipping!) */}
             <div className="space-y-2">
               <label className="text-[11px] text-[var(--text-secondary)] block">卡片配色与图标</label>
-              <div className="flex gap-2 overflow-x-auto no-scrollbar py-0.5">
+              <div className="flex flex-wrap gap-2">
                 {MORANDI_PALETTE.map((c) => (
                   <button
                     key={c}
+                    type="button"
                     onClick={() => setColor(c)}
-                    className={`w-6 h-6 rounded-full shrink-0 transition-transform ${
-                      color === c ? 'scale-125 ring-2 ring-offset-2 ring-[var(--accent)]' : ''
+                    className={`w-6 h-6 rounded-full transition-transform ${
+                      color === c ? 'scale-115 ring-2 ring-[var(--accent)]' : ''
                     }`}
                     style={{ backgroundColor: c }}
                   />
                 ))}
               </div>
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-1">
-                {SELECTABLE_ICONS.slice(0, 20).map((ic) => (
+              <div className="grid grid-cols-8 gap-1.5 max-h-24 overflow-y-auto pr-0.5">
+                {SELECTABLE_ICONS.slice(0, 32).map((ic) => (
                   <button
                     key={ic}
+                    type="button"
                     onClick={() => setIcon(ic)}
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    className={`h-8 rounded-xl flex items-center justify-center ${
                       icon === ic
                         ? 'bg-[var(--accent)] text-white'
                         : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
@@ -1096,13 +1294,12 @@ export const SubscriptionsTab: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Note */}
             <input
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="备注说明"
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs outline-none"
+              className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs outline-none"
             />
 
             <button
@@ -1165,7 +1362,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       onChange={(e) =>
                         setDraftRates((prev) => ({ ...prev, [code]: e.target.value }))
                       }
-                      className="w-24 px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-right font-bold outline-none"
+                      className="w-24 min-w-0 px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-right font-bold outline-none"
                     />
                   </div>
                 </div>

@@ -1,9 +1,9 @@
 {
-    "version":  "1.4.0",
-    "versionCode":  5,
-    "minNativeCode":  5,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.4.0/web-bundle-v1.4.0.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.4.0/zhouyueji-v1.4.0.apk",
-    "notes":  "1. 新增「存钱小金库」：支持设置每月固定存款目标、存钱打卡进度、历史累计存款，以及「先存后花」自动倒推每周推荐日常预算\n2. 新增安卓系统级「定时存款通知提醒」：支持按每月固定日或每周固定日定时弹窗提醒存钱，支持一键测试通知\n3. 新增「按量浮动账单」与川大校园网专属模板：支持 APP 内置窗口直达川大校园网自助查账、超额时长单价自动换算器与一键 0 元免扣确认",
-    "publishedAt":  "2026-12-24"
+    "version":  "1.5.0",
+    "versionCode":  6,
+    "minNativeCode":  6,
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.5.0/web-bundle-v1.5.0.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.5.0/zhouyueji-v1.5.0.apk",
+    "notes":  "1. 新增独立「余额管理」与一级快捷「校园卡」（充值不占周预算，三餐/洗浴热水与日本节点  月扣自动扣减对应余额）\n2. 接入 DeepSeek 开放平台实时余额同步与月度用量自动入账\n3. 升级通用支付渠道选择（Visa/万事达分离、自动继承上次渠道）\n4. 首页极简化 +「各部每日可用额度」二级页 + 餐饮优先分类预算上限联动（原地弹窗不跳设置页）\n5. 接入跟随系统的安卓原生打字触感、修复川大校园网顶栏状态栏遮挡并新增「我的套餐」一键自动抓取\n6. 扩充 63 款分类自定义图标库并全面修复窄屏按钮遮挡问题",
+    "publishedAt":  "2026-12-25"
 }

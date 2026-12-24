@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
-import { CalendarDays, Repeat, PieChart, Settings, Plus } from 'lucide-react';
+import { CalendarDays, Repeat, Wallet, PieChart, Plus } from 'lucide-react';
 import {
   AppData,
+  BalanceAccount,
   BudgetConfig,
   Category,
   ExchangeRateConfig,
@@ -18,21 +19,29 @@ import {
 import {
   applyAutoSubscriptionBilling,
   buildSampleDemoData,
+  convertToCNY,
+  deductBalanceForTx,
   formatDateYMD,
   formatMonthYM,
   getWeekRange,
   loadAppData,
+  revertBalanceForTx,
   saveAppData,
   syncSavingsReminderToNative,
+  triggerKeyHaptic,
 } from './utils/dateAndMoney';
+import { fetchDeepSeekOpenPlatformBalance } from './utils/deepseek';
 import { WeeklyTab } from './components/WeeklyTab';
 import { SubscriptionsTab } from './components/SubscriptionsTab';
+import { BalancesTab } from './components/BalancesTab';
 import { AnalyticsTab } from './components/AnalyticsTab';
-import { SettingsTab } from './components/SettingsTab';
+import { SettingsModal } from './components/SettingsTab';
 import { TransactionModal } from './components/TransactionModal';
 import { SearchModal } from './components/SearchModal';
 import { UpdateModal } from './components/UpdateModal';
 import { SavingsVaultModal } from './components/SavingsVaultModal';
+import { BudgetModal } from './components/BudgetModal';
+import { DailyAllowanceModal } from './components/DailyAllowanceModal';
 import { checkAppUpdate, ReleaseCheckResult } from './utils/updater';
 import { popTopBackHandler } from './utils/backStack';
 
@@ -42,7 +51,7 @@ declare global {
   }
 }
 
-type ActiveTab = 'weekly' | 'subscriptions' | 'analytics' | 'settings';
+type ActiveTab = 'weekly' | 'subscriptions' | 'balances' | 'analytics';
 
 export const App: React.FC = () => {
   const [data, setData] = useState<AppData>(() => loadAppData());
@@ -53,11 +62,16 @@ export const App: React.FC = () => {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSavingsOpen, setIsSavingsOpen] = useState(false);
-  const [openBudgetInSettings, setOpenBudgetInSettings] = useState(false);
+  const [isBudgetModalOpen, setIsBudgetModalOpen] = useState(false);
+  const [isDailyAllowanceOpen, setIsDailyAllowanceOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+
   const [toast, setToast] = useState<string | null>(null);
   const [latestRelease, setLatestRelease] = useState<ReleaseCheckResult | null>(null);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [syncingDeepSeek, setSyncingDeepSeek] = useState(false);
+
   const lastRootBackTimeRef = useRef<number>(0);
   const activeTabRef = useRef<ActiveTab>(activeTab);
   activeTabRef.current = activeTab;
@@ -65,16 +79,13 @@ export const App: React.FC = () => {
   // Global Android Back Button / Edge-Swipe Back Router
   useEffect(() => {
     window.__handleAndroidBack = () => {
-      // 1. Close topmost open modal / bottom sheet / sub-screen ONLY
       if (popTopBackHandler()) {
         return 'handled';
       }
-      // 2. If on any secondary tab, go back to main Weekly Home tab
       if (activeTabRef.current !== 'weekly') {
         setActiveTab('weekly');
         return 'handled';
       }
-      // 3. On root Weekly Home tab: require double-back within 2s to exit to phone home screen
       const now = Date.now();
       if (now - lastRootBackTimeRef.current < 2000) {
         return 'exit';
@@ -98,12 +109,10 @@ export const App: React.FC = () => {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Persist data on change
   useEffect(() => {
     saveAppData(data);
   }, [data]);
 
-  // Apply Dark/Light theme & sync Android Native StatusBar
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const applyTheme = () => {
@@ -125,22 +134,29 @@ export const App: React.FC = () => {
     return () => media.removeEventListener('change', applyTheme);
   }, [data.theme]);
 
-  // Support URL query parameter `?demo=1&tab=...` for instant UI verification / screenshots
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('demo') === '1' && data.transactions.length === 0) {
       setData(buildSampleDemoData(new Date()));
     }
-    const tabParam = params.get('tab') as ActiveTab | null;
-    if (tabParam && ['weekly', 'subscriptions', 'analytics', 'settings'].includes(tabParam)) {
-      setActiveTab(tabParam);
+    const tabParam = params.get('tab');
+    if (tabParam === 'settings') {
+      setIsSettingsOpen(true);
+    } else if (
+      tabParam &&
+      ['weekly', 'subscriptions', 'balances', 'analytics'].includes(tabParam)
+    ) {
+      setActiveTab(tabParam as ActiveTab);
     }
+    if (params.get('modal') === 'daily') setIsDailyAllowanceOpen(true);
+    if (params.get('modal') === 'budget') setIsBudgetModalOpen(true);
+    if (params.get('modal') === 'savings') setIsSavingsOpen(true);
     if (params.get('theme') === 'dark') {
       setData((prev) => ({ ...prev, theme: 'dark' }));
     }
-    // Sync scheduled savings reminder on app boot
+
     syncSavingsReminderToNative(data.savings.reminder, data.savings.monthlyGoal);
-    // Silent background check for new GitHub Release on launch
+
     checkAppUpdate()
       .then((res) => {
         if (res.ok) {
@@ -174,38 +190,279 @@ export const App: React.FC = () => {
     }
   };
 
+  /** Reversible Balance-Aware Save Transaction + Inherit Last Payment Channel */
   const handleSaveTransaction = (
     txInput: Omit<Transaction, 'id' | 'createdAt'>,
     existingId?: string
   ) => {
     setData((prev) => {
+      let workingAccounts = prev.balanceAccounts;
+      let nextTxs = prev.transactions;
+
       if (existingId) {
-        return {
-          ...prev,
-          transactions: prev.transactions.map((t) =>
-            t.id === existingId ? { ...t, ...txInput } : t
-          ),
+        const oldTx = prev.transactions.find((t) => t.id === existingId);
+        if (oldTx) {
+          workingAccounts = revertBalanceForTx(workingAccounts, oldTx);
+        }
+        const updatedRaw: Transaction = {
+          ...(oldTx || { id: existingId, createdAt: Date.now() }),
+          ...txInput,
         };
+        const deducted = deductBalanceForTx(
+          workingAccounts,
+          updatedRaw,
+          prev.paymentMethods,
+          prev.exchangeRates.ratesToCNY
+        );
+        workingAccounts = deducted.accounts;
+        nextTxs = prev.transactions.map((t) => (t.id === existingId ? deducted.tx : t));
+      } else {
+        const createdRaw: Transaction = {
+          ...txInput,
+          id: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: Date.now(),
+        };
+        const deducted = deductBalanceForTx(
+          workingAccounts,
+          createdRaw,
+          prev.paymentMethods,
+          prev.exchangeRates.ratesToCNY
+        );
+        workingAccounts = deducted.accounts;
+        nextTxs = [deducted.tx, ...prev.transactions];
       }
-      const created: Transaction = {
-        ...txInput,
-        id: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        createdAt: Date.now(),
-      };
+
       return {
         ...prev,
-        transactions: [created, ...prev.transactions],
+        lastPaymentMethodId: txInput.paymentMethodId || prev.lastPaymentMethodId,
+        balanceAccounts: workingAccounts,
+        transactions: nextTxs,
       };
     });
-    showToast(existingId ? '已更新账单记录' : '已记下一笔');
+    showToast(existingId ? '已更新账单记录（关联余额已同步修正）' : '已记下一笔');
   };
 
   const handleDeleteTransaction = (id: string) => {
+    setData((prev) => {
+      const target = prev.transactions.find((t) => t.id === id);
+      const restoredAccounts = target
+        ? revertBalanceForTx(prev.balanceAccounts, target)
+        : prev.balanceAccounts;
+      return {
+        ...prev,
+        balanceAccounts: restoredAccounts,
+        transactions: prev.transactions.filter((t) => t.id !== id),
+      };
+    });
+    showToast('已删除该笔记录（扣减余额已自动退回）');
+  };
+
+  /** Recharge Prepaid Balance Account (Does NOT count as weekly/monthly spending!) */
+  const handleRechargeBalance = (accountId: string, nativeAmount: number, note: string) => {
     setData((prev) => ({
       ...prev,
-      transactions: prev.transactions.filter((t) => t.id !== id),
+      balanceAccounts: prev.balanceAccounts.map((acc) => {
+        if (acc.id !== accountId) return acc;
+        const nextBal = Number((acc.balance + nativeAmount).toFixed(2));
+        const log = {
+          id: `blog_rec_${Date.now().toString(36)}`,
+          type: 'recharge' as const,
+          amount: nativeAmount,
+          balanceAfter: nextBal,
+          date: formatDateYMD(new Date()),
+          note,
+          createdAt: Date.now(),
+        };
+        return {
+          ...acc,
+          balance: nextBal,
+          logs: [log, ...acc.logs].slice(0, 120),
+        };
+      }),
     }));
-    showToast('已删除该笔记录');
+    showToast('充值成功！余额已入池（不占用周预算）');
+  };
+
+  const handleCalibrateBalance = (accountId: string, newNativeBalance: number) => {
+    setData((prev) => ({
+      ...prev,
+      balanceAccounts: prev.balanceAccounts.map((acc) => {
+        if (acc.id !== accountId) return acc;
+        const diff = Number((newNativeBalance - acc.balance).toFixed(2));
+        const log = {
+          id: `blog_cal_${Date.now().toString(36)}`,
+          type: 'adjust' as const,
+          amount: diff,
+          balanceAfter: newNativeBalance,
+          date: formatDateYMD(new Date()),
+          note: '手动校准真实余额',
+          createdAt: Date.now(),
+        };
+        return {
+          ...acc,
+          balance: newNativeBalance,
+          lastSyncedBalance: acc.provider === 'deepseek_api' ? newNativeBalance : acc.lastSyncedBalance,
+          logs: [log, ...acc.logs].slice(0, 120),
+        };
+      }),
+    }));
+    showToast('账户余额已校准对齐');
+  };
+
+  const handleAddBalanceAccount = (input: Omit<BalanceAccount, 'id' | 'logs'>) => {
+    const created: BalanceAccount = {
+      ...input,
+      id: `bal_${Date.now().toString(36)}`,
+      logs:
+        input.balance > 0
+          ? [
+              {
+                id: `blog_init_${Date.now().toString(36)}`,
+                type: 'recharge',
+                amount: input.balance,
+                balanceAfter: input.balance,
+                date: formatDateYMD(new Date()),
+                note: '初始余额建账',
+                createdAt: Date.now(),
+              },
+            ]
+          : [],
+    };
+    setData((prev) => ({
+      ...prev,
+      balanceAccounts: [...prev.balanceAccounts, created],
+    }));
+    showToast(`已创建余额池「${created.name}」`);
+  };
+
+  const handleDeleteBalanceAccount = (accountId: string) => {
+    setData((prev) => ({
+      ...prev,
+      balanceAccounts: prev.balanceAccounts.filter((b) => b.id !== accountId),
+    }));
+    showToast('已删除该余额账户');
+  };
+
+  /** Sync DeepSeek Open Platform Real-Time Balance & Auto-Accumulate Monthly Usage Expense */
+  const handleSaveDeepSeekKeyAndSync = async (apiKey: string) => {
+    setSyncingDeepSeek(true);
+    const res = await fetchDeepSeekOpenPlatformBalance(apiKey);
+    setSyncingDeepSeek(false);
+
+    if (!res.ok || !res.data) {
+      showToast(res.error || '同步 DeepSeek 余额失败');
+      return;
+    }
+
+    const info = res.data;
+    const nowTime = new Date().toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
+    const ym = formatMonthYM(new Date());
+    const periodKey = `deepseek_usage_${ym}`;
+
+    setData((prev) => {
+      const dsAcc = prev.balanceAccounts.find((b) => b.id === 'bal_deepseek');
+      const prevSynced = dsAcc?.lastSyncedBalance;
+      let consumedDeltaCNY = 0;
+
+      if (prevSynced !== undefined && info.totalBalance < prevSynced) {
+        const deltaNative = Number((prevSynced - info.totalBalance).toFixed(2));
+        consumedDeltaCNY = convertToCNY(deltaNative, info.currency, prev.exchangeRates.ratesToCNY);
+      }
+
+      const nextAccounts = prev.balanceAccounts.map((acc) => {
+        if (acc.id !== 'bal_deepseek') return acc;
+        const nextLogs = [...acc.logs];
+        if (prevSynced !== undefined && info.totalBalance !== prevSynced) {
+          const diff = Number((info.totalBalance - prevSynced).toFixed(2));
+          nextLogs.unshift({
+            id: `blog_ds_${Date.now().toString(36)}`,
+            type: diff > 0 ? 'recharge' : 'api_sync',
+            amount: diff,
+            balanceAfter: info.totalBalance,
+            date: formatDateYMD(new Date()),
+            note: diff > 0 ? '开放平台余额增加/充值' : 'API 调用消耗同步',
+            createdAt: Date.now(),
+          });
+        }
+        return {
+          ...acc,
+          apiKey: apiKey.trim(),
+          currency: info.currency,
+          balance: info.totalBalance,
+          grantedBalance: info.grantedBalance,
+          toppedUpBalance: info.toppedUpBalance,
+          lastSyncedBalance: info.totalBalance,
+          lastSyncTime: `今日 ${nowTime}`,
+          logs: nextLogs.slice(0, 120),
+        };
+      });
+
+      let nextTransactions = prev.transactions;
+      if (consumedDeltaCNY > 0) {
+        const existingTx = prev.transactions.find((t) => t.billingPeriodKey === periodKey);
+        if (existingTx) {
+          const nextAmt = Number((existingTx.amount + consumedDeltaCNY).toFixed(2));
+          nextTransactions = prev.transactions.map((t) =>
+            t.id === existingTx.id
+              ? {
+                  ...t,
+                  amount: nextAmt,
+                  date: formatDateYMD(new Date()),
+                  note: `DeepSeek API 本月累计消耗 (余 ${info.totalBalance})`,
+                }
+              : t
+          );
+        } else {
+          const dsTx: Transaction = {
+            id: `tx_ds_${periodKey}_${Date.now().toString(36)}`,
+            type: 'expense',
+            amount: consumedDeltaCNY,
+            categoryId: 'exp_subscription',
+            date: formatDateYMD(new Date()),
+            note: `DeepSeek API 本月累计消耗 (余 ${info.totalBalance})`,
+            paymentMethodId: 'pm_bal_deepseek',
+            billingPeriodKey: periodKey,
+            createdAt: Date.now(),
+          };
+          nextTransactions = [dsTx, ...prev.transactions];
+        }
+      }
+
+      return {
+        ...prev,
+        balanceAccounts: nextAccounts,
+        transactions: nextTransactions,
+      };
+    });
+
+    showToast(`DeepSeek 已同步：可用余额 ${info.currency === 'USD' ? '$' : '¥'}${info.totalBalance}`);
+  };
+
+  /** Sync Campus Network Balance when scraped from SCU embedded WebView */
+  const handleScrapedCampusBalance = (balanceCNY: number) => {
+    setData((prev) => ({
+      ...prev,
+      balanceAccounts: prev.balanceAccounts.map((acc) =>
+        acc.id === 'bal_scu_net'
+          ? {
+              ...acc,
+              balance: Number(balanceCNY.toFixed(2)),
+              logs: [
+                {
+                  id: `blog_scu_${Date.now().toString(36)}`,
+                  type: 'api_sync' as const,
+                  amount: Number((balanceCNY - acc.balance).toFixed(2)),
+                  balanceAfter: Number(balanceCNY.toFixed(2)),
+                  date: formatDateYMD(new Date()),
+                  note: '从川大校园网自服务自动抓取余额',
+                  createdAt: Date.now(),
+                },
+                ...acc.logs,
+              ].slice(0, 120),
+            }
+          : acc
+      ),
+    }));
   };
 
   const handleSaveSubscription = (
@@ -228,7 +485,7 @@ export const App: React.FC = () => {
       }
       return applyAutoSubscriptionBilling({ ...prev, subscriptions: nextSubs });
     });
-    showToast(existingId ? '订阅项已更新' : '已添加订阅，到期将自动入账');
+    showToast(existingId ? '项目已更新' : '已添加周期项目');
   };
 
   const handleDeleteSubscription = (id: string) => {
@@ -236,7 +493,7 @@ export const App: React.FC = () => {
       ...prev,
       subscriptions: prev.subscriptions.filter((s) => s.id !== id),
     }));
-    showToast('已删除该订阅项（历史账单已保留）');
+    showToast('已删除该项目（历史账单已保留）');
   };
 
   const handleChangeSubStatus = (id: string, status: SubscriptionStatus) => {
@@ -245,7 +502,7 @@ export const App: React.FC = () => {
       return applyAutoSubscriptionBilling({ ...prev, subscriptions: nextSubs });
     });
     const label = status === 'active' ? '生效中' : status === 'paused' ? '已暂停' : '已取消';
-    showToast(`订阅状态已切换为：${label}`);
+    showToast(`状态已切换为：${label}`);
   };
 
   const handleSettleVariableBill = (
@@ -256,16 +513,23 @@ export const App: React.FC = () => {
     const ym = formatMonthYM(new Date());
     const periodKey = `${sub.id}_${ym}`;
     setData((prev) => {
+      let workingAccounts = prev.balanceAccounts;
+      const oldSettled = prev.transactions.find((t) => t.billingPeriodKey === periodKey);
+      if (oldSettled) {
+        workingAccounts = revertBalanceForTx(workingAccounts, oldSettled);
+      }
       const filteredTxs = prev.transactions.filter((t) => t.billingPeriodKey !== periodKey);
       const nextKeys = Array.from(new Set([...prev.processedBillingKeys, periodKey]));
+
       if (actualAmountCNY <= 0) {
         return {
           ...prev,
+          balanceAccounts: workingAccounts,
           transactions: filteredTxs,
           processedBillingKeys: nextKeys,
         };
       }
-      const settledTx: Transaction = {
+      const settledRaw: Transaction = {
         id: `tx_var_${periodKey}_${Date.now().toString(36)}`,
         type: 'expense',
         amount: actualAmountCNY,
@@ -277,9 +541,16 @@ export const App: React.FC = () => {
         billingPeriodKey: periodKey,
         createdAt: Date.now(),
       };
+      const deducted = deductBalanceForTx(
+        workingAccounts,
+        settledRaw,
+        prev.paymentMethods,
+        prev.exchangeRates.ratesToCNY
+      );
       return {
         ...prev,
-        transactions: [settledTx, ...filteredTxs],
+        balanceAccounts: deducted.accounts,
+        transactions: [deducted.tx, ...filteredTxs],
         processedBillingKeys: nextKeys,
       };
     });
@@ -289,31 +560,6 @@ export const App: React.FC = () => {
         : `已将「${sub.name}」本月实付 ¥${actualAmountCNY} 记入账单`
     );
   };
-
-  const handleUpdateSavings = (savings: SavingsConfig) => {
-    setData((prev) => ({ ...prev, savings }));
-  };
-
-  const handleApplyRecommendedBudgets = (savings: SavingsConfig, budgets: BudgetConfig) => {
-    setData((prev) => ({ ...prev, savings, budgets }));
-  };
-
-  // Compute current week's remaining unspent daily budget buffer for quick deposit suggestion
-  const curWeek = getWeekRange(new Date());
-  const curWeekDailySpent = data.transactions
-    .filter(
-      (t) =>
-        t.type === 'expense' &&
-        t.date >= curWeek.startStr &&
-        t.date <= curWeek.endStr &&
-        !t.subscriptionId &&
-        t.categoryId !== 'exp_subscription'
-    )
-    .reduce((s, t) => s + t.amount, 0);
-  const weeklyUnspentBuffer =
-    data.budgets.weeklyTotal > curWeekDailySpent
-      ? Number((data.budgets.weeklyTotal - curWeekDailySpent).toFixed(2))
-      : 0;
 
   const handleUpdateRates = (exchangeRates: ExchangeRateConfig) => {
     setData((prev) => ({ ...prev, exchangeRates }));
@@ -339,15 +585,18 @@ export const App: React.FC = () => {
     setData((prev) => ({ ...prev, paymentMethods }));
   };
 
-  const handleOpenBudgetSettings = () => {
-    setOpenBudgetInSettings(true);
-    setActiveTab('settings');
+  const handleUpdateSavings = (savings: SavingsConfig) => {
+    setData((prev) => ({ ...prev, savings }));
+  };
+
+  const handleApplyRecommendedBudgets = (savings: SavingsConfig, budgets: BudgetConfig) => {
+    setData((prev) => ({ ...prev, savings, budgets }));
   };
 
   const handleLoadDemo = () => {
     setData(buildSampleDemoData(new Date()));
     setWeekAnchor(new Date());
-    showToast('已载入示例账单与 Gemini Pro 等订阅数据');
+    showToast('已载入示例账单、校园卡余额与日本节点订阅');
   };
 
   const handleClearAll = () => {
@@ -355,16 +604,34 @@ export const App: React.FC = () => {
       ...prev,
       transactions: [],
       subscriptions: [],
+      balanceAccounts: prev.balanceAccounts.map((b) => ({ ...b, balance: 0, logs: [] })),
+      savings: { ...prev.savings, records: [] },
       processedBillingKeys: [],
     }));
     showToast('已清空全部记录，现在可以开始正式记账啦');
   };
 
+  const curWeek = getWeekRange(new Date());
+  const curWeekDailySpent = data.transactions
+    .filter(
+      (t) =>
+        t.type === 'expense' &&
+        t.date >= curWeek.startStr &&
+        t.date <= curWeek.endStr &&
+        !t.subscriptionId &&
+        t.categoryId !== 'exp_subscription'
+    )
+    .reduce((s, t) => s + t.amount, 0);
+  const weeklyUnspentBuffer =
+    data.budgets.weeklyTotal > curWeekDailySpent
+      ? Number((data.budgets.weeklyTotal - curWeekDailySpent).toFixed(2))
+      : 0;
+
   return (
     <div className="min-h-screen max-w-md mx-auto bg-[var(--bg-page)] text-[var(--text-primary)] relative">
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-[#1E2433] dark:bg-white text-white dark:text-[#1E2433] text-xs font-semibold shadow-lg whitespace-nowrap">
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[80] px-4 py-2 rounded-full bg-[#1E2433] dark:bg-white text-white dark:text-[#1E2433] text-xs font-semibold shadow-lg max-w-[90vw] truncate">
           {toast}
         </div>
       )}
@@ -374,6 +641,7 @@ export const App: React.FC = () => {
         <WeeklyTab
           data={data}
           weekAnchor={weekAnchor}
+          hasUpdateBadge={Boolean(latestRelease?.hasUpdate)}
           onChangeWeek={(delta) =>
             setWeekAnchor((prev) => {
               const d = new Date(prev);
@@ -391,8 +659,10 @@ export const App: React.FC = () => {
             setIsTxModalOpen(true);
           }}
           onOpenSearch={() => setIsSearchOpen(true)}
-          onOpenBudgetSettings={handleOpenBudgetSettings}
+          onOpenBudgetModal={() => setIsBudgetModalOpen(true)}
+          onOpenDailyAllowance={() => setIsDailyAllowanceOpen(true)}
           onOpenSavingsVault={() => setIsSavingsOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
           onLoadDemoData={handleLoadDemo}
         />
       )}
@@ -404,8 +674,24 @@ export const App: React.FC = () => {
           onDeleteSubscription={handleDeleteSubscription}
           onChangeStatus={handleChangeSubStatus}
           onSettleVariableBill={handleSettleVariableBill}
+          onScrapedCampusBalance={handleScrapedCampusBalance}
+          onSaveDeepSeekKeyAndSync={handleSaveDeepSeekKeyAndSync}
+          syncingDeepSeek={syncingDeepSeek}
           onUpdateExchangeRates={handleUpdateRates}
+          onOpenSettings={() => setIsSettingsOpen(true)}
           onShowToast={showToast}
+        />
+      )}
+
+      {activeTab === 'balances' && (
+        <BalancesTab
+          data={data}
+          onRechargeBalance={handleRechargeBalance}
+          onCalibrateBalance={handleCalibrateBalance}
+          onAddBalanceAccount={handleAddBalanceAccount}
+          onDeleteBalanceAccount={handleDeleteBalanceAccount}
+          onSaveDeepSeekKeyAndSync={handleSaveDeepSeekKeyAndSync}
+          syncingDeepSeek={syncingDeepSeek}
         />
       )}
 
@@ -417,36 +703,19 @@ export const App: React.FC = () => {
             setEditingTx(tx);
             setIsTxModalOpen(true);
           }}
-          onOpenBudgetSettings={handleOpenBudgetSettings}
+          onOpenBudgetSettings={() => setIsBudgetModalOpen(true)}
         />
       )}
 
-      {activeTab === 'settings' && (
-        <SettingsTab
-          data={data}
-          openBudgetInitially={openBudgetInSettings}
-          onConsumeBudgetInitial={() => setOpenBudgetInSettings(false)}
-          onChangeTheme={handleChangeTheme}
-          onUpdateBudgets={handleUpdateBudgets}
-          onUpdateCategories={handleUpdateCategories}
-          onUpdatePaymentMethods={handleUpdatePaymentMethods}
-          onImportBackup={(restored) => setData(applyAutoSubscriptionBilling(restored))}
-          onLoadDemoData={handleLoadDemo}
-          onClearAllRecords={handleClearAll}
-          onShowToast={showToast}
-          latestRelease={latestRelease}
-          checkingUpdate={checkingUpdate}
-          onManualCheckUpdate={handleManualCheckUpdate}
-        />
-      )}
-
-      {/* Bottom Tab Bar with Central Quick-Add Button */}
+      {/* Bottom Tab Bar: 每周花销 | 每月扣费 | [+] | 余额管理 | 周月统计 */}
       <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-card)]/95 backdrop-blur-md border-t border-[var(--border-soft)]">
         <div className="max-w-md mx-auto grid grid-cols-5 items-center h-16 px-2">
           <button
             onClick={() => setActiveTab('weekly')}
             className={`flex flex-col items-center justify-center gap-0.5 py-1 ${
-              activeTab === 'weekly' ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-secondary)]'
+              activeTab === 'weekly'
+                ? 'text-[var(--accent)] font-bold'
+                : 'text-[var(--text-secondary)]'
             }`}
           >
             <CalendarDays className="w-5 h-5" />
@@ -462,13 +731,14 @@ export const App: React.FC = () => {
             }`}
           >
             <Repeat className="w-5 h-5" />
-            <span className="text-[10px]">每月订阅</span>
+            <span className="text-[10px]">每月扣费</span>
           </button>
 
           {/* Center Floating + Button */}
           <div className="flex items-center justify-center">
             <button
               onClick={() => {
+                triggerKeyHaptic();
                 setEditingTx(null);
                 setIsTxModalOpen(true);
               }}
@@ -478,6 +748,18 @@ export const App: React.FC = () => {
               <Plus className="w-6 h-6 stroke-[2.5]" />
             </button>
           </div>
+
+          <button
+            onClick={() => setActiveTab('balances')}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1 ${
+              activeTab === 'balances'
+                ? 'text-[var(--accent)] font-bold'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Wallet className="w-5 h-5" />
+            <span className="text-[10px]">余额管理</span>
+          </button>
 
           <button
             onClick={() => setActiveTab('analytics')}
@@ -490,35 +772,47 @@ export const App: React.FC = () => {
             <PieChart className="w-5 h-5" />
             <span className="text-[10px]">周月统计</span>
           </button>
-
-          <button
-            onClick={() => setActiveTab('settings')}
-            className={`relative flex flex-col items-center justify-center gap-0.5 py-1 ${
-              activeTab === 'settings'
-                ? 'text-[var(--accent)] font-bold'
-                : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            <div className="relative">
-              <Settings className="w-5 h-5" />
-              {latestRelease?.hasUpdate && (
-                <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-rose-500" />
-              )}
-            </div>
-            <span className="text-[10px]">设置备份</span>
-          </button>
         </div>
       </nav>
 
-      {/* Modals */}
+      {/* Global Modals & Secondary Views */}
       <TransactionModal
         isOpen={isTxModalOpen}
         onClose={() => setIsTxModalOpen(false)}
         categories={data.categories}
         paymentMethods={data.paymentMethods}
+        balanceAccounts={data.balanceAccounts}
+        lastPaymentMethodId={data.lastPaymentMethodId}
         editingTx={editingTx}
         onSave={handleSaveTransaction}
         onDelete={handleDeleteTransaction}
+      />
+
+      <BudgetModal
+        isOpen={isBudgetModalOpen}
+        onClose={() => setIsBudgetModalOpen(false)}
+        budgets={data.budgets}
+        categories={data.categories}
+        onSaveBudgets={handleUpdateBudgets}
+        onShowToast={showToast}
+      />
+
+      <DailyAllowanceModal
+        isOpen={isDailyAllowanceOpen}
+        onClose={() => setIsDailyAllowanceOpen(false)}
+        data={data}
+        weekAnchor={weekAnchor}
+        onOpenBudgetEditor={() => setIsBudgetModalOpen(true)}
+      />
+
+      <SavingsVaultModal
+        isOpen={isSavingsOpen}
+        onClose={() => setIsSavingsOpen(false)}
+        data={data}
+        weeklyUnspentBuffer={weeklyUnspentBuffer}
+        onUpdateSavings={handleUpdateSavings}
+        onApplyRecommendedBudgets={handleApplyRecommendedBudgets}
+        onShowToast={showToast}
       />
 
       <SearchModal
@@ -531,19 +825,26 @@ export const App: React.FC = () => {
         }}
       />
 
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        data={data}
+        onOpenBudgetModal={() => setIsBudgetModalOpen(true)}
+        onChangeTheme={handleChangeTheme}
+        onUpdateCategories={handleUpdateCategories}
+        onUpdatePaymentMethods={handleUpdatePaymentMethods}
+        onImportBackup={(restored) => setData(applyAutoSubscriptionBilling(restored))}
+        onLoadDemoData={handleLoadDemo}
+        onClearAllRecords={handleClearAll}
+        onShowToast={showToast}
+        latestRelease={latestRelease}
+        checkingUpdate={checkingUpdate}
+        onManualCheckUpdate={handleManualCheckUpdate}
+      />
+
       <UpdateModal
         release={isUpdateModalOpen ? latestRelease : null}
         onClose={() => setIsUpdateModalOpen(false)}
-      />
-
-      <SavingsVaultModal
-        isOpen={isSavingsOpen}
-        onClose={() => setIsSavingsOpen(false)}
-        data={data}
-        weeklyUnspentBuffer={weeklyUnspentBuffer}
-        onUpdateSavings={handleUpdateSavings}
-        onApplyRecommendedBudgets={handleApplyRecommendedBudgets}
-        onShowToast={showToast}
       />
     </div>
   );
