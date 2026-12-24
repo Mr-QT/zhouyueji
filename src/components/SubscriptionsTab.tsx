@@ -263,8 +263,11 @@ export const SubscriptionsTab: React.FC<Props> = ({
       setBillingDay(tpl.billingMode === 'variable' ? 28 : new Date().getDate());
       setStartMonth(formatMonthYM(new Date()));
       setPaymentMethodId(
-        tpl.defaultPaymentMethodId ||
-          (tpl.currency === 'CNY' ? data.lastPaymentMethodId || 'pm_wechat' : 'pm_visa')
+        tpl.defaultPaymentMethodId && channelMap.has(tpl.defaultPaymentMethodId)
+          ? tpl.defaultPaymentMethodId
+          : tpl.currency === 'CNY'
+          ? data.lastPaymentMethodId || 'pm_wechat'
+          : 'pm_visa'
       );
       setStatus('active');
       setNote(tpl.note);

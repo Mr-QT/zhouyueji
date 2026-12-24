@@ -48,6 +48,7 @@ export interface BalanceAccount {
   color: string;
   currency: CurrencyCode;
   balance: number;
+  note?: string;
   /** If true (like 校园卡), pinned directly at top level of payment selector in addition to Balance tab */
   pinnedTopLevel?: boolean;
   provider?: 'standard' | 'deepseek_api' | 'scu_net';

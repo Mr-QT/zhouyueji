@@ -69,6 +69,7 @@ export const BalancesTab: React.FC<Props> = ({
   const [formColor, setFormColor] = useState(MORANDI_PALETTE[7]);
   const [formIcon, setFormIcon] = useState('Server');
   const [formPinned, setFormPinned] = useState(false);
+  const [formNote, setFormNote] = useState('');
   const [formProvider, setFormProvider] = useState<'standard' | 'deepseek_api' | 'scu_net'>('standard');
 
   const rates = data.exchangeRates.ratesToCNY;
@@ -112,6 +113,7 @@ export const BalancesTab: React.FC<Props> = ({
       setFormColor(tpl.color);
       setFormIcon(tpl.icon);
       setFormPinned(Boolean(tpl.pinnedTopLevel));
+      setFormNote(tpl.desc || '');
       setFormProvider(tpl.provider || 'standard');
     } else {
       setFormName('');
@@ -120,6 +122,7 @@ export const BalancesTab: React.FC<Props> = ({
       setFormColor(MORANDI_PALETTE[7]);
       setFormIcon('Wallet');
       setFormPinned(false);
+      setFormNote('');
       setFormProvider('standard');
     }
     setIsFormModalOpen(true);
@@ -133,6 +136,7 @@ export const BalancesTab: React.FC<Props> = ({
     setFormColor(acc.color);
     setFormIcon(acc.icon);
     setFormPinned(Boolean(acc.pinnedTopLevel));
+    setFormNote(acc.note || '');
     setFormProvider(acc.provider || 'standard');
     setIsFormModalOpen(true);
   };
@@ -156,6 +160,7 @@ export const BalancesTab: React.FC<Props> = ({
             color: formColor,
             currency: formCurrency,
             balance: safeBal,
+            note: formNote.trim() || undefined,
             pinnedTopLevel: formPinned,
             provider: targetAcc.provider,
             apiKey: targetAcc.apiKey,
@@ -175,6 +180,7 @@ export const BalancesTab: React.FC<Props> = ({
         color: formColor,
         currency: formCurrency,
         balance: safeBal,
+        note: formNote.trim() || undefined,
         pinnedTopLevel: formPinned,
         provider: formProvider,
       });
@@ -332,7 +338,7 @@ export const BalancesTab: React.FC<Props> = ({
               <div
                 key={acc.id}
                 onClick={() => openEditForm(acc)}
-                className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs space-y-3 cursor-pointer active:scale-[0.99] transition-transform"
+                className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs cursor-pointer active:scale-[0.99] transition-transform"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -343,120 +349,122 @@ export const BalancesTab: React.FC<Props> = ({
                       <DynamicIcon name={acc.icon} className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                      <div className="flex items-center gap-1.5">
                         <span className="font-bold text-sm truncate">{acc.name}</span>
-                        {acc.pinnedTopLevel && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-rose-500/12 text-rose-600 dark:text-rose-400 text-[10px] font-bold shrink-0">
-                            一级快捷
-                          </span>
-                        )}
-                        {isDeepSeek && (
+                        {isDeepSeek ? (
                           <span className="px-1.5 py-0.5 rounded-md bg-sky-500/12 text-sky-600 dark:text-sky-400 text-[10px] font-bold shrink-0">
                             API 直连
                           </span>
-                        )}
+                        ) : acc.pinnedTopLevel ? (
+                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold shrink-0">
+                            一级快捷
+                          </span>
+                        ) : null}
                       </div>
-                      <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">
-                        {isDeepSeek
-                          ? acc.apiKey
-                            ? `上次同步：${acc.lastSyncTime || '已连接'}`
-                            : '点击下方配置 API Key 自动同步余额'
-                          : monthlyNeedNative > 0
-                          ? `绑定月扣 ${formatMoney(monthlyNeedNative, acc.currency)}/月 · 够扣 ${Math.max(
-                              0,
-                              Math.floor(acc.balance / monthlyNeedNative)
-                            )} 个月`
-                          : acc.id === 'bal_campus'
-                          ? '三餐食堂、洗浴热水选中即自动扣减'
-                          : `计价币种：${acc.currency}`}
+
+                      <div className="flex items-center flex-wrap gap-1.5 mt-1 text-[11px] text-[var(--text-secondary)]">
+                        <span className="truncate">
+                          {acc.note
+                            ? acc.note
+                            : isDeepSeek
+                            ? acc.apiKey
+                              ? `上次同步 ${acc.lastSyncTime || '已连接'}`
+                              : '配置 API Key 自动同步'
+                            : monthlyNeedNative > 0
+                            ? `月扣 ${formatMoney(monthlyNeedNative, acc.currency)} · 够扣 ${Math.max(
+                                0,
+                                Math.floor(acc.balance / monthlyNeedNative)
+                              )} 个月`
+                            : `${CURRENCY_META[acc.currency].label.split(' ')[0]}账户`}
+                        </span>
                       </div>
                     </div>
                   </div>
 
+                  {/* Right Balance Column (Aligned with Subscription Card visual style) */}
                   <div className="text-right shrink-0">
                     <div
-                      className={`text-lg font-extrabold ${
+                      className={`text-base font-extrabold ${
                         acc.balance < 0 ? 'text-rose-500' : 'text-[var(--text-primary)]'
                       }`}
                     >
                       {formatMoney(acc.balance, acc.currency)}
                     </div>
                     {acc.currency !== 'CNY' && (
-                      <div className="text-[11px] text-[var(--text-secondary)]">
+                      <div className="text-[11px] text-[var(--accent)] font-medium">
                         ≈ {formatMoney(convertToCNY(acc.balance, acc.currency, rates))}
+                      </div>
+                    )}
+                    {monthlyNeedNative > 0 && (
+                      <div className="text-[10px] text-[var(--text-secondary)]">
+                        够扣 {Math.max(0, Math.floor(acc.balance / monthlyNeedNative))} 期
                       </div>
                     )}
                   </div>
                 </div>
 
-                {lowBalance && (
-                  <div className="px-3 py-1.5 rounded-xl bg-amber-500/12 text-amber-700 dark:text-amber-400 text-[11px] font-medium flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>余额偏低，记得及时充值以免扣款不足</span>
-                  </div>
-                )}
-
+                {/* Clean Unified Footer (Matches Auto-Deduction Card aesthetic!) */}
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="pt-2 border-t border-[var(--border-soft)] flex items-center justify-between gap-1.5 flex-wrap"
+                  className="mt-3 pt-2.5 border-t border-[var(--border-soft)] flex items-center justify-between gap-2 text-xs"
                 >
+                  <button
+                    onClick={() => openAccountAction(acc, 'logs')}
+                    className="flex items-center gap-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] min-w-0"
+                  >
+                    {lowBalance ? (
+                      <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold whitespace-nowrap">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        余额偏低 · 流水 {acc.logs.length}
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 whitespace-nowrap">
+                        <History className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                        流水记录 ({acc.logs.length})
+                      </span>
+                    )}
+                  </button>
+
                   {isDeepSeek ? (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         onClick={() => openAccountAction(acc, 'deepseek_key')}
-                        className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
                       >
-                        <KeyRound className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <KeyRound className="w-3 h-3 text-[var(--accent)] shrink-0" />
                         <span>{acc.apiKey ? 'Key' : '配置 Key'}</span>
                       </button>
                       {acc.apiKey && (
                         <button
                           onClick={() => onSaveDeepSeekKeyAndSync(acc.apiKey!)}
                           disabled={syncingDeepSeek}
-                          className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap shadow-2xs"
+                          className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shadow-2xs"
                         >
                           <RefreshCw
-                            className={`w-3.5 h-3.5 ${syncingDeepSeek ? 'animate-spin' : ''}`}
+                            className={`w-3 h-3 shrink-0 ${syncingDeepSeek ? 'animate-spin' : ''}`}
                           />
                           <span>同步</span>
                         </button>
                       )}
                     </div>
                   ) : (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => openAccountAction(acc, 'recharge')}
-                        className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap shadow-2xs active:scale-95 transition-transform"
-                      >
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                        <span>充值</span>
-                      </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         onClick={() => openAccountAction(acc, 'calibrate')}
-                        className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
                       >
-                        <Sliders className="w-3 h-3" />
+                        <Sliders className="w-3 h-3 shrink-0" />
                         <span>校准</span>
+                      </button>
+                      <button
+                        onClick={() => openAccountAction(acc, 'recharge')}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shadow-2xs active:scale-95 transition-transform"
+                      >
+                        <ArrowUpRight className="w-3 h-3 shrink-0" />
+                        <span>充值</span>
                       </button>
                     </div>
                   )}
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => openAccountAction(acc, 'logs')}
-                      className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-medium flex items-center gap-1 whitespace-nowrap"
-                    >
-                      <History className="w-3.5 h-3.5" />
-                      <span>明细 ({acc.logs.length})</span>
-                    </button>
-                    <button
-                      onClick={() => handleRequestDeleteAccount(acc)}
-                      className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-500/10"
-                      title="删除账户"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
                 </div>
               </div>
             );
@@ -658,14 +666,35 @@ export const BalancesTab: React.FC<Props> = ({
           >
             <div className="flex items-center justify-between shrink-0">
               <h3 className="text-base font-bold">
-                {editingAccount ? `编辑余额账户 · ${editingAccount.name}` : '新增预充值余额账户'}
+                {editingAccount ? `编辑余额账户` : '新增预充值余额账户'}
               </h3>
-              <button
-                onClick={() => setIsFormModalOpen(false)}
-                className="p-1.5 rounded-full text-[var(--text-secondary)]"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                {editingAccount && (
+                  <button
+                    onClick={() => {
+                      const target = editingAccount;
+                      onRequestConfirm({
+                        title: `确认删除「${target.name}」？`,
+                        message: '删除后该余额账户及其充值/扣款流水将被移除（历史消费账单会保留），此操作不可恢复。',
+                        onConfirm: () => {
+                          onDeleteBalanceAccount(target.id);
+                          setIsFormModalOpen(false);
+                        },
+                      });
+                    }}
+                    className="p-2 rounded-full text-rose-500 hover:bg-rose-500/10"
+                    title="删除账户"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  onClick={() => setIsFormModalOpen(false)}
+                  className="p-1.5 rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-4 pr-0.5">
@@ -686,6 +715,7 @@ export const BalancesTab: React.FC<Props> = ({
                           setFormColor(tpl.color);
                           setFormIcon(tpl.icon);
                           setFormPinned(Boolean(tpl.pinnedTopLevel));
+                          setFormNote(tpl.desc || '');
                           setFormProvider(tpl.provider || 'standard');
                         }}
                         className="flex items-center gap-2 px-2.5 py-2 rounded-2xl bg-[var(--bg-subtle)]/80 hover:bg-[var(--bg-subtle)] shrink-0 active:scale-95 transition-transform"
@@ -754,6 +784,14 @@ export const BalancesTab: React.FC<Props> = ({
                   />
                 </div>
               </div>
+
+              <input
+                type="text"
+                value={formNote}
+                onChange={(e) => setFormNote(e.target.value)}
+                placeholder="备注说明（如：食堂三餐与热水扣款 / 每月自动扣费）"
+                className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs outline-none"
+              />
 
               <label className="flex items-center justify-between p-3 rounded-2xl bg-[var(--bg-subtle)]/60 text-xs cursor-pointer">
                 <span>在选择渠道列表顶部作为一级快捷项展示</span>

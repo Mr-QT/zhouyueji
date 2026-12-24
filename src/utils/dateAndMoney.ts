@@ -498,7 +498,14 @@ export function loadAppData(): AppData {
       }
     }
 
-    // Migrate Balance Accounts: ensure all 5 preset balance accounts exist unless user already initialized v3+
+    // Migrate Balance Accounts: v4 starts completely empty unless user has active/recharged accounts
+    const LEGACY_PRESET_IDS = new Set([
+      'bal_campus',
+      'bal_jp_node',
+      'bal_deepseek',
+      'bal_scu_net',
+      'bal_dorm_elec',
+    ]);
     let balAccounts: BalanceAccount[] = Array.isArray(parsed.balanceAccounts)
       ? parsed.balanceAccounts.map((b) => {
           if (b.id === 'bal_campus') {
@@ -509,14 +516,17 @@ export function loadAppData(): AppData {
           }
           return b;
         })
-      : [...DEFAULT_BALANCE_ACCOUNTS];
+      : [];
 
-    if (!parsed.version || parsed.version < 3) {
-      for (const defBal of DEFAULT_BALANCE_ACCOUNTS) {
-        if (!balAccounts.some((b) => b.id === defBal.id)) {
-          balAccounts.push(defBal);
-        }
-      }
+    if (!parsed.version || parsed.version < 4) {
+      balAccounts = balAccounts.filter((b) => {
+        const isUntouchedLegacy =
+          LEGACY_PRESET_IDS.has(b.id) &&
+          b.balance === 0 &&
+          (!b.logs || b.logs.length === 0) &&
+          !b.apiKey;
+        return !isUntouchedLegacy;
+      });
     }
 
     // Migrate legacy transaction/subscription paymentMethodId 'pm_campus' -> 'pm_bal_campus'
@@ -536,11 +546,21 @@ export function loadAppData(): AppData {
     const merged: AppData = {
       ...init,
       ...parsed,
-      version: 3,
+      version: 4,
       lastPaymentMethodId:
         parsed.lastPaymentMethodId === 'pm_campus'
-          ? 'pm_bal_campus'
-          : parsed.lastPaymentMethodId || 'pm_wechat',
+          ? balAccounts.some((b) => b.id === 'bal_campus')
+            ? 'pm_bal_campus'
+            : 'pm_wechat'
+          : parsed.lastPaymentMethodId &&
+            (!parsed.lastPaymentMethodId.startsWith('pm_bal_') ||
+              balAccounts.some(
+                (b) =>
+                  (b.id === 'bal_campus' ? 'pm_bal_campus' : `pm_${b.id}`) ===
+                  parsed.lastPaymentMethodId
+              ))
+          ? parsed.lastPaymentMethodId
+          : 'pm_wechat',
       categories: cats,
       paymentMethods: pms,
       balanceAccounts: balAccounts,

@@ -37,7 +37,7 @@ export const TransactionModal: React.FC<Props> = ({
   const [categoryId, setCategoryId] = useState<string>('exp_breakfast');
   const [date, setDate] = useState<string>(formatDateYMD(new Date()));
   const [note, setNote] = useState<string>('');
-  const [paymentMethodId, setPaymentMethodId] = useState<string>(lastPaymentMethodId || 'pm_bal_campus');
+  const [paymentMethodId, setPaymentMethodId] = useState<string>(lastPaymentMethodId || 'pm_wechat');
 
   const filteredCats = categories.filter((c) => c.type === type);
   useBackClose(isOpen, onClose);
@@ -50,7 +50,7 @@ export const TransactionModal: React.FC<Props> = ({
       setCategoryId(editingTx.categoryId);
       setDate(editingTx.date);
       setNote(editingTx.note || '');
-      setPaymentMethodId(editingTx.paymentMethodId || lastPaymentMethodId || 'pm_bal_campus');
+      setPaymentMethodId(editingTx.paymentMethodId || lastPaymentMethodId || 'pm_wechat');
     } else {
       setType('expense');
       setAmountStr('');
@@ -58,7 +58,7 @@ export const TransactionModal: React.FC<Props> = ({
       setCategoryId(defaultExp);
       setDate(formatDateYMD(new Date()));
       setNote('');
-      setPaymentMethodId(lastPaymentMethodId || 'pm_bal_campus');
+      setPaymentMethodId(lastPaymentMethodId || 'pm_wechat');
     }
   }, [isOpen, editingTx, categories, lastPaymentMethodId]);
 
@@ -72,9 +72,16 @@ export const TransactionModal: React.FC<Props> = ({
   const handleSelectCategory = (cat: Category) => {
     triggerKeyHaptic();
     setCategoryId(cat.id);
-    // If user picks a category with an explicit default channel (e.g. 洗浴热水 -> 校园卡) during new entry
+    // Only auto-select a category's default channel if that balance/payment channel actually exists
     if (!editingTx && cat.defaultChannelId) {
-      setPaymentMethodId(cat.defaultChannelId);
+      const exists =
+        paymentMethods.some((p) => p.id === cat.defaultChannelId) ||
+        balanceAccounts.some(
+          (b) => (b.id === 'bal_campus' ? 'pm_bal_campus' : `pm_${b.id}`) === cat.defaultChannelId
+        );
+      if (exists) {
+        setPaymentMethodId(cat.defaultChannelId);
+      }
     }
   };
 
