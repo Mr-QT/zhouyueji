@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { X, Download, ShieldCheck, ExternalLink, RefreshCw } from 'lucide-react';
+import { X, Download, ShieldCheck, ExternalLink, RefreshCw, Zap } from 'lucide-react';
 import {
   NativeUpdateEvent,
   ReleaseCheckResult,
-  triggerInAppApkUpgrade,
+  triggerSmartAppUpgrade,
 } from '../utils/updater';
 import { useBackClose } from '../utils/backStack';
 
@@ -15,26 +15,33 @@ interface Props {
 export const UpdateModal: React.FC<Props> = ({ release, onClose }) => {
   const [progress, setProgress] = useState<NativeUpdateEvent | null>(null);
   const isBusy =
-    progress?.state === 'connecting' || progress?.state === 'downloading';
+    progress?.state === 'connecting' ||
+    progress?.state === 'downloading' ||
+    progress?.state === 'hot_applied';
 
   useBackClose(Boolean(release && release.hasUpdate && !isBusy), onClose);
 
   if (!release || !release.hasUpdate) return null;
 
+  const isHot = release.updateMode === 'hot';
+
   const handleStartUpgrade = () => {
     setProgress({
       state: 'connecting',
-      percent: 0,
+      percent: 5,
       downloaded: 0,
       total: 0,
-      message: '正在智能选择最快下载节点...',
+      message: isHot ? '正在准备免安装秒级热更新...' : '正在智能选择最快下载节点...',
     });
-    triggerInAppApkUpgrade(release.candidateUrls, (ev) => {
+    triggerSmartAppUpgrade(release, (ev) => {
       setProgress(ev);
     });
   };
 
-  const formatMB = (bytes: number) => (bytes / (1024 * 1024)).toFixed(2);
+  const formatSize = (bytes: number) => {
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
 
   return (
     <div
@@ -49,8 +56,15 @@ export const UpdateModal: React.FC<Props> = ({ release, onClose }) => {
       >
         <div className="flex items-start justify-between">
           <div>
-            <span className="inline-block px-2.5 py-0.5 rounded-full bg-[var(--accent)]/12 text-[var(--accent)] text-[11px] font-bold mb-1">
-              发现新版本
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--accent)]/12 text-[var(--accent)] text-[11px] font-bold mb-1">
+              {isHot ? (
+                <>
+                  <Zap className="w-3 h-3" />
+                  <span>免安装秒级热更</span>
+                </>
+              ) : (
+                <span>发现新版本底包</span>
+              )}
             </span>
             <h3 className="text-lg font-extrabold">
               周月记 v{release.latestVersion}
@@ -77,10 +91,14 @@ export const UpdateModal: React.FC<Props> = ({ release, onClose }) => {
           </div>
         </div>
 
-        {/* Lossless Overlay Upgrade Assurance */}
+        {/* Assurance Tag */}
         <div className="flex items-center gap-2 text-[11px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-2 rounded-xl">
           <ShieldCheck className="w-4 h-4 shrink-0" />
-          <span>无损覆盖安装：你的全部账单、订阅与预算将 100% 保留</span>
+          <span>
+            {isHot
+              ? '应用内直接热更：无需系统安装器、0 弹窗验证，账单 100% 保留'
+              : '无损覆盖安装：你的全部账单、订阅与预算将 100% 保留'}
+          </span>
         </div>
 
         {/* Download Progress */}
@@ -96,7 +114,7 @@ export const UpdateModal: React.FC<Props> = ({ release, onClose }) => {
               </span>
               {progress.total > 0 && (
                 <span className="font-bold text-[var(--accent)] shrink-0 ml-2">
-                  {formatMB(progress.downloaded)}/{formatMB(progress.total)} MB
+                  {formatSize(progress.downloaded)}/{formatSize(progress.total)}
                 </span>
               )}
             </div>
@@ -121,7 +139,12 @@ export const UpdateModal: React.FC<Props> = ({ release, onClose }) => {
             {isBusy ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>正在下载更新 ({progress?.percent || 0}%)...</span>
+                <span>{isHot ? '正在极速热更新...' : `正在下载更新 (${progress?.percent || 0}%)...`}</span>
+              </>
+            ) : isHot ? (
+              <>
+                <Zap className="w-4 h-4" />
+                <span>{progress?.state === 'error' ? '重试免安装热更新' : '1 秒免安装立即更新'}</span>
               </>
             ) : (
               <>
@@ -131,9 +154,9 @@ export const UpdateModal: React.FC<Props> = ({ release, onClose }) => {
             )}
           </button>
 
-          {release.candidateUrls[0] && (
+          {!isHot && release.candidateApkUrls[0] && (
             <a
-              href={release.candidateUrls[0]}
+              href={release.candidateApkUrls[0]}
               target="_blank"
               rel="noreferrer"
               className="w-full py-2 rounded-xl text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"

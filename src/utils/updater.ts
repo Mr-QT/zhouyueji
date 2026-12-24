@@ -1,8 +1,15 @@
 export const GITHUB_REPO = 'Mr-QT/zhouyueji';
-export const FALLBACK_VERSION = '1.2.0';
+export const APP_BUNDLE_VERSION = '1.3.0';
 
 export interface NativeUpdateEvent {
-  state: 'connecting' | 'downloading' | 'downloaded' | 'permission_required' | 'installer_launched' | 'error';
+  state:
+    | 'connecting'
+    | 'downloading'
+    | 'downloaded'
+    | 'hot_applied'
+    | 'permission_required'
+    | 'installer_launched'
+    | 'error';
   percent: number;
   downloaded: number;
   total: number;
@@ -13,6 +20,8 @@ declare global {
   interface Window {
     ZhouYueJiNative?: {
       getVersionName: () => string;
+      getNativeVersionCode?: () => number;
+      downloadAndApplyHotBundle?: (urlsJson: string, targetVersion: string) => void;
       downloadAndInstall: (urlsJson: string) => void;
     };
     __onZhouYueJiUpdate?: (ev: NativeUpdateEvent) => void;
@@ -22,25 +31,15 @@ declare global {
 export interface ReleaseCheckResult {
   ok: boolean;
   hasUpdate: boolean;
+  updateMode: 'hot' | 'apk';
   currentVersion: string;
   latestVersion: string;
   notes: string;
   publishedAt?: string;
   directApkUrl: string;
-  candidateUrls: string[];
+  candidateApkUrls: string[];
+  candidateBundleUrls: string[];
   errorMessage?: string;
-}
-
-export function getCurrentAppVersion(): string {
-  try {
-    if (window.ZhouYueJiNative && typeof window.ZhouYueJiNative.getVersionName === 'function') {
-      const v = window.ZhouYueJiNative.getVersionName();
-      if (v) return v.replace(/^v/i, '');
-    }
-  } catch {
-    // ignore
-  }
-  return FALLBACK_VERSION;
 }
 
 export function compareSemver(a: string, b: string): number {
@@ -56,15 +55,58 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
-export function buildMirrorUrls(directGithubApkUrl: string): string[] {
-  if (!directGithubApkUrl) return [];
-  if (!directGithubApkUrl.startsWith('https://github.com/')) {
-    return [directGithubApkUrl];
+/**
+ * Returns the active running version (taking the higher of the active hot-updated JS bundle
+ * version and the base native APK version).
+ */
+export function getCurrentAppVersion(): string {
+  const bundleVer = APP_BUNDLE_VERSION.replace(/^v/i, '');
+  try {
+    if (window.ZhouYueJiNative && typeof window.ZhouYueJiNative.getVersionName === 'function') {
+      const nativeVer = (window.ZhouYueJiNative.getVersionName() || '').replace(/^v/i, '');
+      if (nativeVer && compareSemver(nativeVer, bundleVer) > 0) {
+        return nativeVer;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return bundleVer;
+}
+
+export function getLocalNativeCode(): number {
+  try {
+    if (
+      window.ZhouYueJiNative &&
+      typeof window.ZhouYueJiNative.getNativeVersionCode === 'function'
+    ) {
+      return window.ZhouYueJiNative.getNativeVersionCode();
+    }
+  } catch {
+    // ignore
+  }
+  return 0;
+}
+
+export function canSupportHotUpdate(minNativeCode = 4): boolean {
+  const hasBridge = Boolean(
+    window.ZhouYueJiNative &&
+      typeof window.ZhouYueJiNative.downloadAndApplyHotBundle === 'function'
+  );
+  if (!hasBridge) return false;
+  const localCode = getLocalNativeCode();
+  return localCode >= minNativeCode;
+}
+
+export function buildMirrorUrls(directGithubUrl: string): string[] {
+  if (!directGithubUrl) return [];
+  if (!directGithubUrl.startsWith('https://github.com/')) {
+    return [directGithubUrl];
   }
   return [
-    `https://ghfast.top/${directGithubApkUrl}`,
-    `https://gh-proxy.com/${directGithubApkUrl}`,
-    directGithubApkUrl,
+    `https://ghfast.top/${directGithubUrl}`,
+    `https://gh-proxy.com/${directGithubUrl}`,
+    directGithubUrl,
   ];
 }
 
@@ -96,27 +138,40 @@ export async function checkAppUpdate(): Promise<ReleaseCheckResult> {
     const latestVersion = String(rel.tag_name || rel.name || '').replace(/^v/i, '');
     const assets: any[] = Array.isArray(rel.assets) ? rel.assets : [];
     const apkAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
+    const zipAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.zip'));
+
     const directApkUrl =
       apkAsset?.browser_download_url ||
       `https://github.com/${GITHUB_REPO}/releases/download/v${latestVersion}/zhouyueji-v${latestVersion}.apk`;
 
+    const directBundleUrl =
+      zipAsset?.browser_download_url ||
+      `https://github.com/${GITHUB_REPO}/releases/download/v${latestVersion}/web-bundle-v${latestVersion}.zip`;
+
+    // Parse optional [minNativeCode:N] marker in release notes if present, default 4
+    const codeMatch = String(rel.body || '').match(/\[minNativeCode:(\d+)\]/);
+    const minNativeCode = codeMatch ? parseInt(codeMatch[1], 10) : 4;
+
     if (latestVersion) {
+      const useHot = Boolean(zipAsset) && canSupportHotUpdate(minNativeCode);
       return {
         ok: true,
         hasUpdate: compareSemver(latestVersion, currentVersion) > 0,
+        updateMode: useHot ? 'hot' : 'apk',
         currentVersion,
         latestVersion,
-        notes: rel.body || '优化体验并修复已知细节问题。',
+        notes: String(rel.body || '优化体验并修复已知细节问题。').replace(/\[minNativeCode:\d+\]/g, '').trim(),
         publishedAt: rel.published_at,
         directApkUrl,
-        candidateUrls: buildMirrorUrls(directApkUrl),
+        candidateApkUrls: buildMirrorUrls(directApkUrl),
+        candidateBundleUrls: zipAsset ? buildMirrorUrls(directBundleUrl) : [],
       };
     }
   } catch {
     // Fall through to CDN / mirror version.json fallbacks
   }
 
-  // 2. Fallback: version.json via fastly jsDelivr / ghfast mirror
+  // 2. Fallback: version.json via ghfast mirror / fastly jsDelivr
   const fallbackEndpoints = [
     `https://ghfast.top/https://raw.githubusercontent.com/${GITHUB_REPO}/main/version.json?t=${Date.now()}`,
     `https://fastly.jsdelivr.net/gh/${GITHUB_REPO}@main/version.json?t=${Date.now()}`,
@@ -130,15 +185,23 @@ export async function checkAppUpdate(): Promise<ReleaseCheckResult> {
       const directApkUrl =
         meta.apkUrl ||
         `https://github.com/${GITHUB_REPO}/releases/download/v${latestVersion}/zhouyueji-v${latestVersion}.apk`;
+      const directBundleUrl =
+        meta.bundleUrl ||
+        `https://github.com/${GITHUB_REPO}/releases/download/v${latestVersion}/web-bundle-v${latestVersion}.zip`;
+      const minNativeCode = Number(meta.minNativeCode || 4);
+      const useHot = canSupportHotUpdate(minNativeCode);
+
       return {
         ok: true,
         hasUpdate: compareSemver(latestVersion, currentVersion) > 0,
+        updateMode: useHot ? 'hot' : 'apk',
         currentVersion,
         latestVersion,
         notes: meta.notes || '优化体验并修复已知细节问题。',
         publishedAt: meta.publishedAt,
         directApkUrl,
-        candidateUrls: buildMirrorUrls(directApkUrl),
+        candidateApkUrls: buildMirrorUrls(directApkUrl),
+        candidateBundleUrls: buildMirrorUrls(directBundleUrl),
       };
     } catch {
       // Try next endpoint
@@ -148,23 +211,38 @@ export async function checkAppUpdate(): Promise<ReleaseCheckResult> {
   return {
     ok: false,
     hasUpdate: false,
+    updateMode: 'hot',
     currentVersion,
     latestVersion: currentVersion,
     notes: '',
     directApkUrl: '',
-    candidateUrls: [],
+    candidateApkUrls: [],
+    candidateBundleUrls: [],
     errorMessage: '无法连接更新服务器，请检查网络连接后重试',
   };
 }
 
-export function triggerInAppApkUpgrade(
-  candidateUrls: string[],
+export function triggerSmartAppUpgrade(
+  release: ReleaseCheckResult,
   onProgress: (ev: NativeUpdateEvent) => void
 ): void {
+  window.__onZhouYueJiUpdate = onProgress;
+
+  if (
+    release.updateMode === 'hot' &&
+    release.candidateBundleUrls.length > 0 &&
+    window.ZhouYueJiNative?.downloadAndApplyHotBundle
+  ) {
+    window.ZhouYueJiNative.downloadAndApplyHotBundle(
+      JSON.stringify(release.candidateBundleUrls),
+      release.latestVersion
+    );
+    return;
+  }
+
   if (window.ZhouYueJiNative && typeof window.ZhouYueJiNative.downloadAndInstall === 'function') {
-    window.__onZhouYueJiUpdate = onProgress;
-    window.ZhouYueJiNative.downloadAndInstall(JSON.stringify(candidateUrls));
-  } else if (candidateUrls.length > 0) {
-    window.open(candidateUrls[0], '_blank');
+    window.ZhouYueJiNative.downloadAndInstall(JSON.stringify(release.candidateApkUrls));
+  } else if (release.candidateApkUrls.length > 0) {
+    window.open(release.candidateApkUrls[0], '_blank');
   }
 }

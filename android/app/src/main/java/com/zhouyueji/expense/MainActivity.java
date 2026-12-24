@@ -1,6 +1,8 @@
 package com.zhouyueji.expense;
 
+import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
@@ -11,15 +13,20 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.FileProvider;
+import androidx.core.content.pm.PackageInfoCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -83,6 +90,17 @@ public class MainActivity extends BridgeActivity {
         return true;
     }
 
+    private void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) {
+                for (File c : children) deleteRecursive(c);
+            }
+        }
+        f.delete();
+    }
+
     private void launchPackageInstaller(File apkFile) {
         try {
             if (!canInstallUnknownApps()) {
@@ -138,9 +156,9 @@ public class MainActivity extends BridgeActivity {
             URL url = new URL(currentUrl);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(25000);
-            conn.setRequestProperty("User-Agent", "ZhouYueJi-Android-Updater");
+            conn.setConnectTimeout(9000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("User-Agent", "ZhouYueJi-Android-OTA/1.3");
             conn.setRequestProperty("Accept", "application/octet-stream,*/*");
             conn.connect();
 
@@ -172,10 +190,166 @@ public class MainActivity extends BridgeActivity {
         public String getVersionName() {
             try {
                 PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pInfo.versionName != null ? pInfo.versionName : "1.2.0";
+                return pInfo.versionName != null ? pInfo.versionName : "1.3.0";
             } catch (Exception e) {
-                return "1.2.0";
+                return "1.3.0";
             }
+        }
+
+        @JavascriptInterface
+        public int getNativeVersionCode() {
+            try {
+                PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+                return (int) PackageInfoCompat.getLongVersionCode(pInfo);
+            } catch (Exception e) {
+                return 4;
+            }
+        }
+
+        /**
+         * Zero-Popup In-App Hot Update:
+         * Downloads ~90KB web-bundle.zip into app-private storage, validates index.html,
+         * persists Capacitor's CapWebViewSettings.serverBasePath, and reloads WebView immediately!
+         * Never touches Android System Package Installer!
+         */
+        @JavascriptInterface
+        public void downloadAndApplyHotBundle(String urlsJson, String targetVersion) {
+            if (isDownloading) return;
+            isDownloading = true;
+
+            new Thread(() -> {
+                String lastError = "下载热更包失败";
+                try {
+                    JSONArray arr = new JSONArray(urlsJson);
+                    File hotRoot = new File(getFilesDir(), "hot_updates");
+                    if (!hotRoot.exists()) hotRoot.mkdirs();
+
+                    String safeVer = targetVersion.replaceAll("[^0-9A-Za-z._-]", "_");
+                    File stagingDir = new File(hotRoot, "staging_" + safeVer);
+                    File finalDir = new File(hotRoot, "v_" + safeVer);
+
+                    for (int i = 0; i < arr.length(); i++) {
+                        String candidateUrl = arr.getString(i);
+                        String nodeLabel = (i == arr.length() - 1) ? "GitHub 官方源" : ("国内高速源 " + (i + 1));
+                        emitUpdateEvent("connecting", 5, 0, 0, "正在通过 " + nodeLabel + " 拉取免安装热更包...");
+
+                        HttpURLConnection conn = null;
+                        InputStream in = null;
+                        try {
+                            conn = openWithRedirects(candidateUrl);
+                            long total = conn.getContentLengthLong();
+                            in = conn.getInputStream();
+
+                            ByteArrayOutputStream memOut = new ByteArrayOutputStream();
+                            byte[] buf = new byte[16384];
+                            long downloaded = 0;
+                            int r;
+                            while ((r = in.read(buf)) != -1) {
+                                memOut.write(buf, 0, r);
+                                downloaded += r;
+                                int pct = total > 0 ? (int) Math.min(85, 10 + (downloaded * 75L) / total) : 50;
+                                emitUpdateEvent("downloading", pct, downloaded, total, "正在下载热更资源 (" + nodeLabel + ")...");
+                            }
+                            in.close();
+                            in = null;
+                            conn.disconnect();
+                            conn = null;
+
+                            byte[] zipBytes = memOut.toByteArray();
+                            if (zipBytes.length < 512 || zipBytes[0] != 0x50 || zipBytes[1] != 0x4B) {
+                                throw new Exception(nodeLabel + " 返回的不是有效 ZIP 热更包");
+                            }
+
+                            emitUpdateEvent("downloading", 90, downloaded, downloaded, "正在应用新版本界面...");
+
+                            deleteRecursive(stagingDir);
+                            stagingDir.mkdirs();
+                            String canonicalRoot = stagingDir.getCanonicalPath() + File.separator;
+
+                            try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
+                                ZipEntry entry;
+                                while ((entry = zis.getNextEntry()) != null) {
+                                    String cleanName = entry.getName().replace('\\', '/');
+                                    while (cleanName.startsWith("/")) cleanName = cleanName.substring(1);
+                                    if (cleanName.isEmpty()) continue;
+
+                                    File outFile = new File(stagingDir, cleanName);
+                                    if (!outFile.getCanonicalPath().startsWith(canonicalRoot)) {
+                                        throw new Exception("非法压缩包路径");
+                                    }
+                                    if (entry.isDirectory()) {
+                                        outFile.mkdirs();
+                                    } else {
+                                        File parent = outFile.getParentFile();
+                                        if (parent != null && !parent.exists()) parent.mkdirs();
+                                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                            int len;
+                                            while ((len = zis.read(buf)) != -1) {
+                                                fos.write(buf, 0, len);
+                                            }
+                                        }
+                                    }
+                                    zis.closeEntry();
+                                }
+                            }
+
+                            File indexHtml = new File(stagingDir, "index.html");
+                            if (!indexHtml.exists() || indexHtml.length() < 100) {
+                                deleteRecursive(stagingDir);
+                                throw new Exception("热更包缺少 index.html");
+                            }
+
+                            deleteRecursive(finalDir);
+                            if (!stagingDir.renameTo(finalDir)) {
+                                throw new Exception("热更目录切换失败");
+                            }
+
+                            // Clean up older hot_updates folders to keep storage tidy
+                            File[] existing = hotRoot.listFiles();
+                            if (existing != null) {
+                                for (File f : existing) {
+                                    if (!f.getName().equals(finalDir.getName())) {
+                                        deleteRecursive(f);
+                                    }
+                                }
+                            }
+
+                            final String newBasePath = finalDir.getAbsolutePath();
+                            SharedPreferences prefs = getSharedPreferences(
+                                com.getcapacitor.plugin.WebView.WEBVIEW_PREFS_NAME,
+                                Activity.MODE_PRIVATE
+                            );
+                            prefs.edit()
+                                .putString(com.getcapacitor.plugin.WebView.CAP_SERVER_PATH, newBasePath)
+                                .commit();
+
+                            emitUpdateEvent("hot_applied", 100, downloaded, downloaded, "热更新完成！正在无缝刷新...");
+                            isDownloading = false;
+
+                            runOnUiThread(() -> {
+                                if (getBridge() != null) {
+                                    if (getBridge().getWebView() != null) {
+                                        getBridge().getWebView().clearCache(true);
+                                    }
+                                    getBridge().setServerBasePath(newBasePath);
+                                }
+                            });
+                            return;
+                        } catch (Exception nodeEx) {
+                            lastError = nodeEx.getMessage();
+                            deleteRecursive(stagingDir);
+                            try { if (in != null) in.close(); } catch (Exception ignored) {}
+                            try { if (conn != null) conn.disconnect(); } catch (Exception ignored) {}
+                        }
+                    }
+
+                    emitUpdateEvent("error", 0, 0, 0, "热更包拉取失败 (" + lastError + ")，请稍后重试");
+                } catch (Exception e) {
+                    emitUpdateEvent("error", 0, 0, 0, "热更新异常: " + e.getMessage());
+                } finally {
+                    isDownloading = false;
+                }
+            }).start();
         }
 
         @JavascriptInterface

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.apk
+web-bundle-*.zip
 *.jks
 *.keystore
 android/.gradle/
