@@ -1,9 +1,9 @@
 {
-    "version":  "1.7.1",
+    "version":  "1.7.2",
     "versionCode":  6,
     "minNativeCode":  6,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.7.1/web-bundle-v1.7.1.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.7.1/zhouyueji-v1.7.1.apk",
-    "notes":  "1. 首页模式名称精简为「预算模式」与「零钱模式」；2. 修复长按拖动卡片时背景跟随滑动的问题（采用非被动 touchmove 拦截 + SmartScroll 拖动锁死双重保障）；收支分类管理与支付方式管理同步支持长按 450ms 拖动调顺序；3. 预算模式下使用「微信支付」记账时，同步自动扣减/增加零钱池余额（编辑或删除账单自动回滚）。",
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.7.2/web-bundle-v1.7.2.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.7.2/zhouyueji-v1.7.2.apk",
+    "notes":  "1. 升级长按拖动排序体验：在屏幕中间拖动时背景静止不晃动，拖动到列表顶部或底部边缘时自动平滑滚屏，同时钳制卡片上下边缘始终保持在屏幕可视范围内；2. 所有收入记录（无论预算模式还是零钱模式）均统一自动存入零钱池，编辑或删除收入时自动同步回滚。",
     "publishedAt":  "2026-12-26"
 }

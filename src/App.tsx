@@ -214,16 +214,12 @@ export const App: React.FC = () => {
             workingPocketBal = Number((workingPocketBal - oldTx.affectedPocketDelta).toFixed(2));
           }
         }
-        const shouldAffectPocket =
-          isPocketMode ||
-          txInput.paymentMethodId === 'pm_wechat' ||
-          (oldTx && typeof oldTx.affectedPocketDelta === 'number');
-        const nextPocketDelta = shouldAffectPocket
-          ? isPocketMode || txInput.paymentMethodId === 'pm_wechat'
-            ? txInput.type === 'income'
-              ? Number(txInput.amount.toFixed(2))
-              : Number((-txInput.amount).toFixed(2))
-            : undefined
+        const affectsPocketNow =
+          isPocketMode || txInput.type === 'income' || txInput.paymentMethodId === 'pm_wechat';
+        const nextPocketDelta = affectsPocketNow
+          ? txInput.type === 'income'
+            ? Number(txInput.amount.toFixed(2))
+            : Number((-txInput.amount).toFixed(2))
           : undefined;
         if (nextPocketDelta !== undefined) {
           workingPocketBal = Number((workingPocketBal + nextPocketDelta).toFixed(2));
@@ -244,7 +240,7 @@ export const App: React.FC = () => {
         nextTxs = prev.transactions.map((t) => (t.id === existingId ? deducted.tx : t));
       } else {
         const nextPocketDelta =
-          isPocketMode || txInput.paymentMethodId === 'pm_wechat'
+          isPocketMode || txInput.type === 'income' || txInput.paymentMethodId === 'pm_wechat'
             ? txInput.type === 'income'
               ? Number(txInput.amount.toFixed(2))
               : Number((-txInput.amount).toFixed(2))

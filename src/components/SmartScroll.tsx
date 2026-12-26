@@ -73,9 +73,12 @@ export const SmartScroll: React.FC<Props> = ({
   return (
     <div
       ref={outerRef}
+      data-smart-scroll="true"
       className={`min-h-0 overscroll-none ${
         scrollLocked
-          ? 'overflow-y-hidden touch-none'
+          ? canScroll
+            ? 'overflow-y-auto touch-none'
+            : 'overflow-y-hidden touch-none'
           : canScroll
           ? 'overflow-y-auto touch-pan-y'
           : 'overflow-y-hidden'
