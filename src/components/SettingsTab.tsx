@@ -76,20 +76,45 @@ export const SettingsModal: React.FC<Props> = ({
   useBackClose(isOpen, onClose);
   useBackClose(activeSheet !== 'none', () => setActiveSheet('none'));
 
-  // New Category form state
+  // Add / Edit Category form state (ALL categories including presets are editable!)
   const [catTabType, setCatTabType] = useState<TransactionType>('expense');
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [newCatName, setNewCatName] = useState('');
   const [newCatIcon, setNewCatIcon] = useState('Coffee');
   const [newCatColor, setNewCatColor] = useState(MORANDI_PALETTE[0]);
 
-  // New Payment Method form state
+  // Add / Edit Payment Method form state (ALL payment methods including presets are editable!)
+  const [editingPmId, setEditingPmId] = useState<string | null>(null);
   const [newPmName, setNewPmName] = useState('');
   const [newPmColor, setNewPmColor] = useState(MORANDI_PALETTE[6]);
 
   if (!isOpen) return null;
 
-  const handleAddCategory = () => {
+  const handleSaveCategory = () => {
     if (!newCatName.trim()) return;
+    if (editingCatId) {
+      const targetId = editingCatId;
+      const nextName = newCatName.trim();
+      onRequestConfirm({
+        title: `确认修改分类「${nextName}」？`,
+        message: '将更新该分类的名称、图标与配色，历史账单将同步显示新样式。',
+        confirmText: '确认修改',
+        variant: 'primary',
+        onConfirm: () => {
+          onUpdateCategories(
+            data.categories.map((c) =>
+              c.id === targetId
+                ? { ...c, name: nextName, icon: newCatIcon, color: newCatColor }
+                : c
+            )
+          );
+          setEditingCatId(null);
+          setNewCatName('');
+          onShowToast(`已更新分类「${nextName}」`);
+        },
+      });
+      return;
+    }
     const newCat: Category = {
       id: `cat_custom_${Date.now().toString(36)}`,
       name: newCatName.trim(),
@@ -103,28 +128,34 @@ export const SettingsModal: React.FC<Props> = ({
     onShowToast(`已添加分类「${newCat.name}」`);
   };
 
-  const handleDeleteCategory = (catId: string, catName: string) => {
-    if (catId === 'exp_subscription') {
-      onShowToast('自动扣费专用分类不可删除');
+  const handleSavePayment = () => {
+    if (!newPmName.trim()) return;
+    if (editingPmId) {
+      const targetId = editingPmId;
+      const nextName = newPmName.trim();
+      onRequestConfirm({
+        title: `确认修改渠道「${nextName}」？`,
+        message: '将更新该支付渠道的名称与配色。',
+        confirmText: '确认修改',
+        variant: 'primary',
+        onConfirm: () => {
+          onUpdatePaymentMethods(
+            data.paymentMethods.map((p) =>
+              p.id === targetId ? { ...p, name: nextName, color: newPmColor } : p
+            )
+          );
+          setEditingPmId(null);
+          setNewPmName('');
+          onShowToast(`已更新渠道「${nextName}」`);
+        },
+      });
       return;
     }
-    onRequestConfirm({
-      title: `确认删除分类「${catName}」？`,
-      message: '删除后该分类不再出现在新增列表里，历史账单记录仍会保留。',
-      onConfirm: () => {
-        const remaining = data.categories.filter((c) => c.id !== catId);
-        onUpdateCategories(remaining);
-        onShowToast('已删除分类');
-      },
-    });
-  };
-
-  const handleAddPayment = () => {
-    if (!newPmName.trim()) return;
     const pm: PaymentMethod = {
       id: `pm_custom_${Date.now().toString(36)}`,
       name: newPmName.trim(),
       color: newPmColor,
+      icon: 'CreditCard',
     };
     onUpdatePaymentMethods([...data.paymentMethods, pm]);
     setNewPmName('');
@@ -429,14 +460,29 @@ export const SettingsModal: React.FC<Props> = ({
                 />
                 <button
                   type="button"
-                  onClick={handleAddCategory}
+                  onClick={handleSaveCategory}
                   disabled={!newCatName.trim()}
                   className="px-3.5 py-2 rounded-xl bg-[var(--accent)] disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1 shrink-0 whitespace-nowrap shadow-xs"
                 >
                   <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>保存新增</span>
+                  <span>{editingCatId ? '保存修改' : '保存新增'}</span>
                 </button>
               </div>
+              {editingCatId && (
+                <div className="flex items-center justify-between text-[11px] text-[var(--accent)]">
+                  <span>正在编辑选中分类（修改名称/图标/配色后点「保存修改」）</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCatId(null);
+                      setNewCatName('');
+                    }}
+                    className="underline font-semibold shrink-0"
+                  >
+                    取消编辑
+                  </button>
+                </div>
+              )}
 
               {/* Color Palette Wrap Grid (no hidden horizontal clip!) */}
               <div className="flex flex-wrap gap-2 pt-0.5">
@@ -477,14 +523,24 @@ export const SettingsModal: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Existing Categories List */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-1.5 pr-0.5">
+            {/* Existing Categories List (Click ANY category including presets to edit!) */}
+            <SmartScroll className="flex-1" innerClassName="space-y-1.5 pr-0.5">
               {data.categories
                 .filter((c) => c.type === catTabType)
                 .map((cat) => (
                   <div
                     key={cat.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)]/50"
+                    onClick={() => {
+                      setEditingCatId(cat.id);
+                      setNewCatName(cat.name);
+                      setNewCatIcon(cat.icon);
+                      setNewCatColor(cat.color);
+                    }}
+                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-2xl cursor-pointer transition-colors ${
+                      editingCatId === cat.id
+                        ? 'bg-[var(--accent)]/12 ring-1 ring-[var(--accent)]'
+                        : 'bg-[var(--bg-subtle)]/50'
+                    }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
@@ -495,18 +551,34 @@ export const SettingsModal: React.FC<Props> = ({
                       </div>
                       <span className="text-xs font-semibold truncate">{cat.name}</span>
                     </div>
-                    {cat.id !== 'exp_subscription' &&
-                      data.categories.filter((x) => x.type === catTabType).length > 2 && (
-                        <button
-                          onClick={() => handleDeleteCategory(cat.id, cat.name)}
-                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                      <span className="text-[10px] text-[var(--text-secondary)] mr-1">点击编辑</span>
+                      {cat.id !== 'exp_subscription' &&
+                        data.categories.filter((x) => x.type === catTabType).length > 2 && (
+                          <button
+                            onClick={() =>
+                              onRequestConfirm({
+                                title: `确认删除分类「${cat.name}」？`,
+                                message: '删除后该分类不再出现在新增列表里，历史账单记录仍会保留。',
+                                onConfirm: () => {
+                                  if (editingCatId === cat.id) {
+                                    setEditingCatId(null);
+                                    setNewCatName('');
+                                  }
+                                  onUpdateCategories(data.categories.filter((c) => c.id !== cat.id));
+                                  onShowToast('已删除分类');
+                                },
+                              })
+                            }
+                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                    </div>
                   </div>
                 ))}
-            </div>
+            </SmartScroll>
           </div>
         </div>
       )}
@@ -541,20 +613,35 @@ export const SettingsModal: React.FC<Props> = ({
                 type="text"
                 value={newPmName}
                 onChange={(e) => setNewPmName(e.target.value)}
-                placeholder="新增直付渠道（如：京东白条、云闪付）"
+                placeholder="新增或点击下方编辑渠道（如：云闪付）"
                 className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-xs font-semibold outline-none"
               />
               <button
-                onClick={handleAddPayment}
+                onClick={handleSavePayment}
                 disabled={!newPmName.trim()}
                 className="px-4 py-2.5 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white text-xs font-bold shrink-0 whitespace-nowrap"
               >
-                保存新增
+                {editingPmId ? '保存修改' : '保存新增'}
               </button>
             </div>
+            {editingPmId && (
+              <div className="flex items-center justify-between text-[11px] text-[var(--accent)] -mt-2">
+                <span>正在编辑选中渠道（可改名称和配色）</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPmId(null);
+                    setNewPmName('');
+                  }}
+                  className="underline font-semibold"
+                >
+                  取消编辑
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2">
-              {MORANDI_PALETTE.slice(0, 12).map((c) => (
+              {MORANDI_PALETTE.map((c) => (
                 <button
                   key={c}
                   onClick={() => setNewPmColor(c)}
@@ -566,37 +653,56 @@ export const SettingsModal: React.FC<Props> = ({
               ))}
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-2 pr-0.5">
+            <SmartScroll className="flex-1" innerClassName="space-y-2 pr-0.5">
               {data.paymentMethods.map((pm) => (
                 <div
                   key={pm.id}
-                  className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)]/60"
+                  onClick={() => {
+                    setEditingPmId(pm.id);
+                    setNewPmName(pm.name);
+                    setNewPmColor(pm.color);
+                  }}
+                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl cursor-pointer transition-colors ${
+                    editingPmId === pm.id
+                      ? 'bg-[var(--accent)]/12 ring-1 ring-[var(--accent)]'
+                      : 'bg-[var(--bg-subtle)]/60'
+                  }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className="w-3 h-3 rounded-full shrink-0"
+                      className="w-3.5 h-3.5 rounded-full shrink-0"
                       style={{ backgroundColor: pm.color }}
                     />
                     <span className="text-xs font-semibold truncate">{pm.name}</span>
                   </div>
-                  {data.paymentMethods.length > 1 && (
-                    <button
-                      onClick={() =>
-                        onRequestConfirm({
-                          title: `确认删除渠道「${pm.name}」？`,
-                          message: '删除后该渠道不再出现在选择列表中，历史账单不受影响。',
-                          onConfirm: () =>
-                            onUpdatePaymentMethods(data.paymentMethods.filter((x) => x.id !== pm.id)),
-                        })
-                      }
-                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/10 shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <span className="text-[10px] text-[var(--text-secondary)] mr-1">点击编辑</span>
+                    {data.paymentMethods.length > 1 && (
+                      <button
+                        onClick={() =>
+                          onRequestConfirm({
+                            title: `确认删除渠道「${pm.name}」？`,
+                            message: '删除后该渠道不再出现在选择列表中，历史账单不受影响。',
+                            onConfirm: () => {
+                              if (editingPmId === pm.id) {
+                                setEditingPmId(null);
+                                setNewPmName('');
+                              }
+                              onUpdatePaymentMethods(
+                                data.paymentMethods.filter((x) => x.id !== pm.id)
+                              );
+                            },
+                          })
+                        }
+                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/10 shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
-            </div>
+            </SmartScroll>
           </div>
         </div>
       )}

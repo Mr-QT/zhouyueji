@@ -1,11 +1,20 @@
 import React, { useState, useEffect } from 'react';
-import { X, Trash2, Calendar, FileText } from 'lucide-react';
-import { BalanceAccount, Category, PaymentMethod, Transaction, TransactionType } from '../types';
+import { X, Trash2, Calendar, FileText, Plus } from 'lucide-react';
+import {
+  BalanceAccount,
+  BudgetPhaseMode,
+  Category,
+  PaymentMethod,
+  Transaction,
+  TransactionType,
+} from '../types';
+import { MORANDI_PALETTE, SELECTABLE_ICONS } from '../constants';
 import { formatDateYMD, triggerKeyHaptic } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
 import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
 import { ConfirmState } from './ConfirmDialog';
+import { SmartScroll } from './SmartScroll';
 
 interface Props {
   isOpen: boolean;
@@ -14,9 +23,12 @@ interface Props {
   paymentMethods: PaymentMethod[];
   balanceAccounts: BalanceAccount[];
   lastPaymentMethodId: string;
+  budgetPhase?: BudgetPhaseMode;
   editingTx: Transaction | null;
   onSave: (tx: Omit<Transaction, 'id' | 'createdAt'>, existingId?: string) => void;
   onDelete?: (id: string) => void;
+  onQuickAddCategory?: (cat: Category) => void;
+  onQuickAddPaymentMethod?: (pm: PaymentMethod) => void;
   onRequestConfirm?: (cfg: ConfirmState) => void;
 }
 
@@ -27,9 +39,12 @@ export const TransactionModal: React.FC<Props> = ({
   paymentMethods,
   balanceAccounts,
   lastPaymentMethodId,
+  budgetPhase = 'allowance',
   editingTx,
   onSave,
   onDelete,
+  onQuickAddCategory,
+  onQuickAddPaymentMethod,
   onRequestConfirm,
 }) => {
   const [type, setType] = useState<TransactionType>('expense');
@@ -39,8 +54,15 @@ export const TransactionModal: React.FC<Props> = ({
   const [note, setNote] = useState<string>('');
   const [paymentMethodId, setPaymentMethodId] = useState<string>(lastPaymentMethodId || 'pm_wechat');
 
+  // Level-3 Quick-Add Category Modal state
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatColor, setNewCatColor] = useState(MORANDI_PALETTE[0]);
+  const [newCatIcon, setNewCatIcon] = useState('Coffee');
+
   const filteredCats = categories.filter((c) => c.type === type);
   useBackClose(isOpen, onClose);
+  useBackClose(isQuickAddOpen, () => setIsQuickAddOpen(false));
 
   useEffect(() => {
     if (!isOpen) return;
@@ -182,10 +204,12 @@ export const TransactionModal: React.FC<Props> = ({
               className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-all ${
                 type === 'income'
                   ? 'bg-[var(--bg-card)] text-emerald-600 dark:text-emerald-400 shadow-sm'
+                  : budgetPhase === 'allowance'
+                  ? 'text-[var(--text-secondary)]/70'
                   : 'text-[var(--text-secondary)]'
               }`}
             >
-              收入
+              {budgetPhase === 'allowance' ? '收入/红包' : '收入入零钱'}
             </button>
           </div>
 
@@ -280,6 +304,28 @@ export const TransactionModal: React.FC<Props> = ({
                 </button>
               );
             })}
+
+            {/* Quick-Add New Category Tile (right after 其他花销 / 其他收入!) */}
+            {onQuickAddCategory && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerKeyHaptic();
+                  setNewCatName('');
+                  setNewCatColor(MORANDI_PALETTE[Math.floor(Math.random() * MORANDI_PALETTE.length)]);
+                  setNewCatIcon(type === 'income' ? 'Coins' : 'Coffee');
+                  setIsQuickAddOpen(true);
+                }}
+                className="flex flex-col items-center gap-1 min-w-0"
+              >
+                <div className="w-11 h-11 rounded-2xl border border-dashed border-[var(--accent)]/60 bg-[var(--accent)]/8 text-[var(--accent)] flex items-center justify-center active:scale-95 transition-transform">
+                  <Plus className="w-5 h-5" />
+                </div>
+                <span className="text-[11px] font-semibold text-[var(--accent)] truncate max-w-full">
+                  添加
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -307,6 +353,7 @@ export const TransactionModal: React.FC<Props> = ({
               }}
               directMethods={paymentMethods}
               balanceAccounts={balanceAccounts}
+              onQuickAddPaymentMethod={onQuickAddPaymentMethod}
             />
           </div>
 
@@ -360,6 +407,101 @@ export const TransactionModal: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {/* Level-3 Quick-Add Category Modal (Isolated SmartScroll, zero scroll bleed!) */}
+      {isQuickAddOpen && onQuickAddCategory && (
+        <div
+          onClick={() => setIsQuickAddOpen(false)}
+          className="fixed inset-0 z-[68] flex items-end justify-center bg-black/50 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-3.5 max-h-[82vh] flex flex-col shadow-2xl"
+          >
+            <div className="flex items-center justify-between shrink-0">
+              <h3 className="text-base font-bold">
+                添加新{type === 'income' ? '收入' : '支出'}分类
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsQuickAddOpen(false)}
+                className="p-1.5 rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div
+                className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-xs"
+                style={{ backgroundColor: newCatColor }}
+              >
+                <DynamicIcon name={newCatIcon} className="w-5 h-5" />
+              </div>
+              <input
+                type="text"
+                autoFocus
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                placeholder={type === 'income' ? '如：奖学金、二手闲置' : '如：宵夜、快递、宠物'}
+                className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-semibold outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2 shrink-0">
+              {MORANDI_PALETTE.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setNewCatColor(c)}
+                  className={`w-6 h-6 rounded-full transition-transform ${
+                    newCatColor === c ? 'scale-115 ring-2 ring-[var(--accent)]' : ''
+                  }`}
+                  style={{ backgroundColor: c }}
+                />
+              ))}
+            </div>
+
+            <SmartScroll className="flex-1" innerClassName="grid grid-cols-8 gap-1.5 pr-0.5 pb-1">
+              {SELECTABLE_ICONS.map((ic) => (
+                <button
+                  key={ic}
+                  type="button"
+                  onClick={() => setNewCatIcon(ic)}
+                  className={`h-9 rounded-xl flex items-center justify-center transition-colors ${
+                    newCatIcon === ic
+                      ? 'bg-[var(--accent)] text-white shadow-2xs'
+                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <DynamicIcon name={ic} className="w-4 h-4" />
+                </button>
+              ))}
+            </SmartScroll>
+
+            <button
+              type="button"
+              disabled={!newCatName.trim()}
+              onClick={() => {
+                const created: Category = {
+                  id: `cat_custom_${Date.now().toString(36)}`,
+                  name: newCatName.trim(),
+                  type,
+                  icon: newCatIcon,
+                  color: newCatColor,
+                  isSystem: false,
+                };
+                onQuickAddCategory(created);
+                setCategoryId(created.id);
+                setIsQuickAddOpen(false);
+              }}
+              className="w-full py-3 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white text-sm font-bold shadow-md shrink-0"
+            >
+              添加并选中
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

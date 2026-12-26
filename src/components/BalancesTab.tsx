@@ -16,6 +16,7 @@ import { AppData, BalanceAccount, BalanceTemplate, CurrencyCode } from '../types
 import { BALANCE_TEMPLATES, CURRENCY_META, MORANDI_PALETTE, SELECTABLE_ICONS } from '../constants';
 import { convertToCNY, formatMoney, getUnifiedChannels, triggerKeyHaptic } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
+import { useLongPressReorder } from '../utils/useLongPressReorder';
 import { DynamicIcon } from './DynamicIcon';
 import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
 import { ConfirmState } from './ConfirmDialog';
@@ -29,6 +30,7 @@ interface Props {
   onUpdateBalanceAccount: (accountId: string, patch: Omit<BalanceAccount, 'id' | 'logs'>) => void;
   onAddBalanceAccount: (acc: Omit<BalanceAccount, 'id' | 'logs'>) => void;
   onDeleteBalanceAccount: (accountId: string) => void;
+  onReorderBalanceAccounts: (orderedIds: string[]) => void;
   onSaveDeepSeekKeyAndSync: (apiKey: string) => Promise<void>;
   onRequestConfirm: (cfg: ConfirmState) => void;
   onOpenSettings: () => void;
@@ -42,6 +44,7 @@ export const BalancesTab: React.FC<Props> = ({
   onUpdateBalanceAccount,
   onAddBalanceAccount,
   onDeleteBalanceAccount,
+  onReorderBalanceAccounts,
   onSaveDeepSeekKeyAndSync,
   onRequestConfirm,
   onOpenSettings,
@@ -71,6 +74,11 @@ export const BalancesTab: React.FC<Props> = ({
   const [formPinned, setFormPinned] = useState(false);
   const [formNote, setFormNote] = useState('');
   const [formProvider, setFormProvider] = useState<'standard' | 'deepseek_api' | 'scu_net'>('standard');
+
+  const { draggingId, dragOffsetY, getHandlers, shouldSuppressClick } = useLongPressReorder(
+    data.balanceAccounts,
+    onReorderBalanceAccounts
+  );
 
   const rates = data.exchangeRates.ratesToCNY;
 
@@ -334,11 +342,25 @@ export const BalancesTab: React.FC<Props> = ({
               (acc.id === 'bal_campus' && acc.balance < 15 && acc.balance !== 0) ||
               acc.balance < 0;
 
+            const isDragging = draggingId === acc.id;
             return (
               <div
                 key={acc.id}
-                onClick={() => openEditForm(acc)}
-                className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs cursor-pointer active:scale-[0.99] transition-transform"
+                {...getHandlers(acc.id)}
+                onClick={() => {
+                  if (shouldSuppressClick()) return;
+                  openEditForm(acc);
+                }}
+                style={
+                  isDragging
+                    ? { transform: `translateY(${dragOffsetY}px) scale(1.02)`, zIndex: 30 }
+                    : undefined
+                }
+                className={`rounded-3xl bg-[var(--bg-card)] border p-4 cursor-pointer transition-shadow select-none ${
+                  isDragging
+                    ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40 shadow-xl relative'
+                    : 'border-[var(--border-soft)] shadow-2xs active:scale-[0.99]'
+                }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">

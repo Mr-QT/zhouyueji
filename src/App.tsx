@@ -6,10 +6,12 @@ import {
   AppData,
   BalanceAccount,
   BudgetConfig,
+  BudgetPhaseMode,
   Category,
   ExchangeRateConfig,
   MonthlyCalcMode,
   PaymentMethod,
+  PocketMoneyConfig,
   SavingsConfig,
   SubscriptionItem,
   SubscriptionStatus,
@@ -193,23 +195,40 @@ export const App: React.FC = () => {
     }
   };
 
-  /** Reversible Balance-Aware Save Transaction + Inherit Last Payment Channel */
+  /** Reversible Balance-Aware & Pocket-Money-Aware Save Transaction + Inherit Last Payment Channel */
   const handleSaveTransaction = (
     txInput: Omit<Transaction, 'id' | 'createdAt'>,
     existingId?: string
   ) => {
     setData((prev) => {
       let workingAccounts = prev.balanceAccounts;
+      let workingPocketBal = prev.pocketMoney.balance;
       let nextTxs = prev.transactions;
+      const isPocketMode = prev.budgetPhase === 'pocket';
 
       if (existingId) {
         const oldTx = prev.transactions.find((t) => t.id === existingId);
         if (oldTx) {
           workingAccounts = revertBalanceForTx(workingAccounts, oldTx);
+          if (typeof oldTx.affectedPocketDelta === 'number') {
+            workingPocketBal = Number((workingPocketBal - oldTx.affectedPocketDelta).toFixed(2));
+          }
         }
+        const shouldAffectPocket =
+          isPocketMode || (oldTx && typeof oldTx.affectedPocketDelta === 'number');
+        const nextPocketDelta = shouldAffectPocket
+          ? txInput.type === 'income'
+            ? Number(txInput.amount.toFixed(2))
+            : Number((-txInput.amount).toFixed(2))
+          : undefined;
+        if (nextPocketDelta !== undefined) {
+          workingPocketBal = Number((workingPocketBal + nextPocketDelta).toFixed(2));
+        }
+
         const updatedRaw: Transaction = {
           ...(oldTx || { id: existingId, createdAt: Date.now() }),
           ...txInput,
+          affectedPocketDelta: nextPocketDelta,
         };
         const deducted = deductBalanceForTx(
           workingAccounts,
@@ -220,9 +239,19 @@ export const App: React.FC = () => {
         workingAccounts = deducted.accounts;
         nextTxs = prev.transactions.map((t) => (t.id === existingId ? deducted.tx : t));
       } else {
+        const nextPocketDelta = isPocketMode
+          ? txInput.type === 'income'
+            ? Number(txInput.amount.toFixed(2))
+            : Number((-txInput.amount).toFixed(2))
+          : undefined;
+        if (nextPocketDelta !== undefined) {
+          workingPocketBal = Number((workingPocketBal + nextPocketDelta).toFixed(2));
+        }
+
         const createdRaw: Transaction = {
           ...txInput,
           id: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          affectedPocketDelta: nextPocketDelta,
           createdAt: Date.now(),
         };
         const deducted = deductBalanceForTx(
@@ -239,6 +268,10 @@ export const App: React.FC = () => {
         ...prev,
         lastPaymentMethodId: txInput.paymentMethodId || prev.lastPaymentMethodId,
         balanceAccounts: workingAccounts,
+        pocketMoney: {
+          ...prev.pocketMoney,
+          balance: workingPocketBal,
+        },
         transactions: nextTxs,
       };
     });
@@ -251,9 +284,17 @@ export const App: React.FC = () => {
       const restoredAccounts = target
         ? revertBalanceForTx(prev.balanceAccounts, target)
         : prev.balanceAccounts;
+      const restoredPocket =
+        target && typeof target.affectedPocketDelta === 'number'
+          ? Number((prev.pocketMoney.balance - target.affectedPocketDelta).toFixed(2))
+          : prev.pocketMoney.balance;
       return {
         ...prev,
         balanceAccounts: restoredAccounts,
+        pocketMoney: {
+          ...prev.pocketMoney,
+          balance: restoredPocket,
+        },
         transactions: prev.transactions.filter((t) => t.id !== id),
       };
     });
@@ -642,6 +683,56 @@ export const App: React.FC = () => {
     );
   };
 
+  const handleChangeBudgetPhase = (budgetPhase: BudgetPhaseMode) => {
+    setData((prev) => ({ ...prev, budgetPhase }));
+    showToast(
+      budgetPhase === 'pocket'
+        ? '已切换至「无生活费 · 零钱模式」'
+        : '已切换至「有生活费 · 周预算模式」'
+    );
+  };
+
+  const handleUpdatePocketMoney = (pocketMoney: PocketMoneyConfig) => {
+    setData((prev) => ({ ...prev, pocketMoney }));
+    showToast('零钱余额与最低保有限额已更新');
+  };
+
+  const handleReorderBalanceAccounts = (orderedIds: string[]) => {
+    setData((prev) => {
+      const map = new Map(prev.balanceAccounts.map((a) => [a.id, a]));
+      const next = orderedIds
+        .map((id) => map.get(id))
+        .filter(Boolean) as BalanceAccount[];
+      for (const a of prev.balanceAccounts) {
+        if (!orderedIds.includes(a.id)) next.push(a);
+      }
+      return { ...prev, balanceAccounts: next };
+    });
+  };
+
+  const handleReorderSubscriptions = (orderedIds: string[]) => {
+    setData((prev) => {
+      const map = new Map(prev.subscriptions.map((s) => [s.id, s]));
+      const next = orderedIds
+        .map((id) => map.get(id))
+        .filter(Boolean) as SubscriptionItem[];
+      for (const s of prev.subscriptions) {
+        if (!orderedIds.includes(s.id)) next.push(s);
+      }
+      return { ...prev, subscriptions: next };
+    });
+  };
+
+  const handleQuickAddCategory = (cat: Category) => {
+    setData((prev) => ({ ...prev, categories: [...prev.categories, cat] }));
+    showToast(`已添加分类「${cat.name}」`);
+  };
+
+  const handleQuickAddPaymentMethod = (pm: PaymentMethod) => {
+    setData((prev) => ({ ...prev, paymentMethods: [...prev.paymentMethods, pm] }));
+    showToast(`已添加支付方式「${pm.name}」`);
+  };
+
   const handleUpdateRates = (exchangeRates: ExchangeRateConfig) => {
     setData((prev) => ({ ...prev, exchangeRates }));
   };
@@ -755,6 +846,9 @@ export const App: React.FC = () => {
           onOpenDailyAllowance={() => setIsDailyAllowanceOpen(true)}
           onOpenSavingsVault={() => setIsSavingsOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
+          onChangeBudgetPhase={handleChangeBudgetPhase}
+          onUpdatePocketMoney={handleUpdatePocketMoney}
+          onRequestConfirm={setConfirmState}
           onLoadDemoData={handleLoadDemo}
         />
       )}
@@ -764,6 +858,7 @@ export const App: React.FC = () => {
           data={data}
           onSaveSubscription={handleSaveSubscription}
           onDeleteSubscription={handleDeleteSubscription}
+          onReorderSubscriptions={handleReorderSubscriptions}
           onChangeStatus={handleChangeSubStatus}
           onSettleVariableBill={handleSettleVariableBill}
           onScrapedCampusBalance={handleScrapedCampusBalance}
@@ -784,6 +879,7 @@ export const App: React.FC = () => {
           onUpdateBalanceAccount={handleUpdateBalanceAccount}
           onAddBalanceAccount={handleAddBalanceAccount}
           onDeleteBalanceAccount={handleDeleteBalanceAccount}
+          onReorderBalanceAccounts={handleReorderBalanceAccounts}
           onSaveDeepSeekKeyAndSync={handleSaveDeepSeekKeyAndSync}
           onRequestConfirm={setConfirmState}
           onOpenSettings={() => setIsSettingsOpen(true)}
@@ -880,9 +976,12 @@ export const App: React.FC = () => {
         paymentMethods={data.paymentMethods}
         balanceAccounts={data.balanceAccounts}
         lastPaymentMethodId={data.lastPaymentMethodId}
+        budgetPhase={data.budgetPhase}
         editingTx={editingTx}
         onSave={handleSaveTransaction}
         onDelete={handleDeleteTransaction}
+        onQuickAddCategory={handleQuickAddCategory}
+        onQuickAddPaymentMethod={handleQuickAddPaymentMethod}
         onRequestConfirm={setConfirmState}
       />
 

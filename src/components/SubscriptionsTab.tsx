@@ -35,18 +35,21 @@ import {
   SUBSCRIPTION_TEMPLATES,
 } from '../constants';
 import {
+  convertSubToCNY,
   convertToCNY,
   fetchLiveExchangeRates,
   formatDateYMD,
   formatMoney,
   formatMonthYM,
   getCycleLabel,
+  getEffectiveSubRate,
   getMonthlyEquivalentCNY,
   getNextBillingInfo,
   getUnifiedChannels,
   openPortalUrl,
 } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
+import { useLongPressReorder } from '../utils/useLongPressReorder';
 import { DynamicIcon } from './DynamicIcon';
 import { ChannelSelectorTrigger } from './ChannelSelectorTrigger';
 import { ConfirmState } from './ConfirmDialog';
@@ -65,6 +68,7 @@ interface Props {
   data: AppData;
   onSaveSubscription: (sub: Omit<SubscriptionItem, 'id' | 'createdAt'>, existingId?: string) => void;
   onDeleteSubscription: (id: string) => void;
+  onReorderSubscriptions: (orderedIds: string[]) => void;
   onChangeStatus: (id: string, status: SubscriptionStatus) => void;
   onSettleVariableBill: (sub: SubscriptionItem, actualAmountCNY: number, noteDetail: string) => void;
   onScrapedCampusBalance: (balanceCNY: number) => void;
@@ -80,6 +84,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
   data,
   onSaveSubscription,
   onDeleteSubscription,
+  onReorderSubscriptions,
   onChangeStatus,
   onSettleVariableBill,
   onScrapedCampusBalance,
@@ -113,6 +118,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
   const [cycle, setCycle] = useState<BillingCycle>('monthly');
   const [billingMonth, setBillingMonth] = useState<number>(new Date().getMonth() + 1);
   const [billingDay, setBillingDay] = useState<number>(1);
+  const [billingEndOfMonth, setBillingEndOfMonth] = useState<boolean>(false);
   const [startMonth, setStartMonth] = useState<string>(formatMonthYM(new Date()));
   const [startDate, setStartDate] = useState<string>(formatDateYMD(new Date()));
   const [paymentMethodId, setPaymentMethodId] = useState<string>(data.lastPaymentMethodId || 'pm_wechat');
@@ -245,19 +251,17 @@ export const SubscriptionsTab: React.FC<Props> = ({
     [activeSubs, rates]
   );
 
+  // Respect user's custom drag-and-drop order!
   const filteredSubs = useMemo(() => {
-    const list =
-      statusFilter === 'all'
-        ? data.subscriptions
-        : data.subscriptions.filter((s) => s.status === statusFilter);
-    return [...list].sort((a, b) => {
-      if (a.status === 'active' && b.status !== 'active') return -1;
-      if (a.status !== 'active' && b.status === 'active') return 1;
-      const na = getNextBillingInfo(a).daysLeft;
-      const nb = getNextBillingInfo(b).daysLeft;
-      return na - nb;
-    });
+    return statusFilter === 'all'
+      ? data.subscriptions
+      : data.subscriptions.filter((s) => s.status === statusFilter);
   }, [data.subscriptions, statusFilter]);
+
+  const { draggingId, dragOffsetY, getHandlers, shouldSuppressClick } = useLongPressReorder(
+    filteredSubs,
+    onReorderSubscriptions
+  );
 
   const openNewModal = (tpl?: SubscriptionTemplate) => {
     setEditingSub(null);
@@ -271,6 +275,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       setCycle(tpl.cycle);
       setBillingMonth(new Date().getMonth() + 1);
       setBillingDay(tpl.billingMode === 'variable' ? 28 : new Date().getDate());
+      setBillingEndOfMonth(tpl.billingMode === 'variable');
       setStartMonth(formatMonthYM(new Date()));
       setStartDate(formatDateYMD(new Date()));
       setPaymentMethodId(
@@ -296,6 +301,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
       setCycle('monthly');
       setBillingMonth(new Date().getMonth() + 1);
       setBillingDay(new Date().getDate());
+      setBillingEndOfMonth(false);
       setStartMonth(formatMonthYM(new Date()));
       setStartDate(formatDateYMD(new Date()));
       setPaymentMethodId(data.lastPaymentMethodId || 'pm_wechat');
@@ -320,6 +326,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
     setCycle(sub.cycle);
     setBillingMonth(sub.billingMonth || Number((sub.startMonth || formatMonthYM(new Date())).slice(5, 7)) || 1);
     setBillingDay(sub.billingDay);
+    setBillingEndOfMonth(Boolean(sub.billingEndOfMonth));
     setStartMonth(sub.startMonth || formatMonthYM(new Date()));
     setStartDate(
       sub.startDate ||
@@ -399,13 +406,29 @@ export const SubscriptionsTab: React.FC<Props> = ({
       amount: Number(Math.max(0, val).toFixed(2)),
       currency: billingMode === 'variable' ? 'CNY' : currency,
       cycle: billingMode === 'variable' ? 'monthly' : cycle,
-      billingDay: effectiveDay,
+      billingDay: billingEndOfMonth ? 31 : effectiveDay,
       billingMonth:
         billingMode === 'fixed' && cycle === 'yearly'
           ? Math.min(12, Math.max(1, Number(billingMonth) || 1))
           : undefined,
+      billingEndOfMonth:
+        billingMode === 'variable' || (billingMode === 'fixed' && cycle === 'monthly')
+          ? billingEndOfMonth
+          : undefined,
       startMonth: effectiveStartMonth,
       startDate: billingMode === 'fixed' && cycle === 'quarterly' ? startDate : undefined,
+      lockedRate:
+        editingSub && editingSub.currency === currency
+          ? editingSub.lockedRate
+          : currency !== 'CNY'
+          ? rates[currency]
+          : undefined,
+      lockedRateDate:
+        editingSub && editingSub.currency === currency
+          ? editingSub.lockedRateDate
+          : currency !== 'CNY'
+          ? formatDateYMD(new Date())
+          : undefined,
       paymentMethodId: paymentMethodId || undefined,
       categoryId: 'exp_subscription',
       status,
@@ -627,7 +650,8 @@ export const SubscriptionsTab: React.FC<Props> = ({
         <div className="space-y-3">
           {filteredSubs.map((sub) => {
             const isVar = sub.billingMode === 'variable';
-            const cnyFull = convertToCNY(sub.amount, sub.currency, rates);
+            const cnyFull = convertSubToCNY(sub, rates);
+            const effectiveRate = getEffectiveSubRate(sub, rates);
             const monthlyEq = getMonthlyEquivalentCNY(sub, rates);
             const nextInfo = getNextBillingInfo(sub);
             const ch = sub.paymentMethodId ? channelMap.get(sub.paymentMethodId) : undefined;
@@ -636,14 +660,26 @@ export const SubscriptionsTab: React.FC<Props> = ({
             const settledTx = isVar
               ? data.transactions.find((t) => t.billingPeriodKey === periodKey)
               : undefined;
+            const isDragging = draggingId === sub.id;
 
             return (
               <div
                 key={sub.id}
-                onClick={() => openEditModal(sub)}
-                className={`rounded-3xl bg-[var(--bg-card)] border border-[var(--border-soft)] p-4 shadow-2xs transition-opacity cursor-pointer ${
-                  sub.status !== 'active' ? 'opacity-65' : ''
-                }`}
+                {...getHandlers(sub.id)}
+                onClick={() => {
+                  if (shouldSuppressClick()) return;
+                  openEditModal(sub);
+                }}
+                style={
+                  isDragging
+                    ? { transform: `translateY(${dragOffsetY}px) scale(1.02)`, zIndex: 30 }
+                    : undefined
+                }
+                className={`rounded-3xl bg-[var(--bg-card)] border p-4 transition-shadow cursor-pointer select-none ${
+                  isDragging
+                    ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40 shadow-xl relative'
+                    : 'border-[var(--border-soft)] shadow-2xs'
+                } ${sub.status !== 'active' ? 'opacity-65' : ''}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -672,14 +708,14 @@ export const SubscriptionsTab: React.FC<Props> = ({
                       <div className="flex items-center flex-wrap gap-1.5 mt-1 text-[11px] text-[var(--text-secondary)]">
                         <span>
                           {isVar
-                            ? `每月 ${sub.billingDay} 号核对${
+                            ? `${sub.billingEndOfMonth ? '每月最后一天核对' : `每月 ${sub.billingDay} 号核对`}${
                                 sub.freeQuota ? ` · 免${sub.freeQuota}${sub.unitName || ''}` : ''
                               }`
                             : sub.cycle === 'yearly'
                             ? `每年 · ${sub.billingMonth || Number((sub.startMonth || '2026-01').slice(5, 7))}月${sub.billingDay}日`
                             : sub.cycle === 'quarterly'
                             ? `每季 · 自 ${sub.startDate || `${sub.startMonth}-${String(sub.billingDay).padStart(2, '0')}`} 起`
-                            : `${getCycleLabel(sub.cycle)} · 每期 ${sub.billingDay} 号`}
+                            : `${getCycleLabel(sub.cycle)} · ${sub.billingEndOfMonth ? '每月最后一天' : `每期 ${sub.billingDay} 号`}`}
                         </span>
                         {ch && (
                           <span
@@ -722,6 +758,9 @@ export const SubscriptionsTab: React.FC<Props> = ({
                         {sub.currency !== 'CNY' && (
                           <div className="text-[11px] text-[var(--accent)] font-medium">
                             ≈ {formatMoney(cnyFull)}
+                            <span className="text-[10px] text-[var(--text-secondary)] ml-1">
+                              (锁汇 {effectiveRate})
+                            </span>
                           </div>
                         )}
                         {sub.cycle !== 'monthly' && (
@@ -786,7 +825,7 @@ export const SubscriptionsTab: React.FC<Props> = ({
                             className="px-2.5 py-1 rounded-lg bg-[var(--accent)]/12 text-[var(--accent)] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
                           >
                             <ExternalLink className="w-3 h-3 shrink-0" />
-                            <span>查校园网并抓取</span>
+                            <span>查校园网(内网)</span>
                           </button>
                         )}
                         <button
@@ -1325,17 +1364,36 @@ export const SubscriptionsTab: React.FC<Props> = ({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[11px] text-[var(--text-secondary)] block mb-1">
-                      每月核对日 (1-31号)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={31}
-                      value={billingDay}
-                      onChange={(e) => setBillingDay(Number(e.target.value))}
-                      className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
-                    />
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] text-[var(--text-secondary)]">
+                        每月核对日
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setBillingEndOfMonth((v) => !v)}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-colors ${
+                          billingEndOfMonth
+                            ? 'bg-[var(--accent)] text-white'
+                            : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        每月最后一天
+                      </button>
+                    </div>
+                    {billingEndOfMonth ? (
+                      <div className="w-full px-3 py-2 rounded-2xl bg-[var(--accent)]/10 text-[var(--accent)] text-xs font-bold">
+                        自动适配 28/29/30/31 日
+                      </div>
+                    ) : (
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={billingDay}
+                        onChange={(e) => setBillingDay(Number(e.target.value))}
+                        className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-xs font-bold outline-none"
+                      />
+                    )}
                   </div>
                   <div>
                     <label className="text-[11px] text-[var(--text-secondary)] block mb-1">

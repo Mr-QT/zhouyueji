@@ -1,15 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, Check, Wallet, Layers, X } from 'lucide-react';
+import { ChevronDown, Check, Wallet, Layers, X, Plus } from 'lucide-react';
 import { BalanceAccount, PaymentMethod } from '../types';
+import { MORANDI_PALETTE } from '../constants';
 import { formatMoney, getUnifiedChannels } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
+import { SmartScroll } from './SmartScroll';
 
 interface Props {
   selectedId: string;
   onSelect: (channelId: string) => void;
   directMethods: PaymentMethod[];
   balanceAccounts: BalanceAccount[];
+  onQuickAddPaymentMethod?: (pm: PaymentMethod) => void;
   compact?: boolean;
 }
 
@@ -18,10 +21,16 @@ export const ChannelSelectorTrigger: React.FC<Props> = ({
   onSelect,
   directMethods,
   balanceAccounts,
+  onQuickAddPaymentMethod,
   compact = false,
 }) => {
   const [open, setOpen] = useState(false);
+  const [isAddPmOpen, setIsAddPmOpen] = useState(false);
+  const [newPmName, setNewPmName] = useState('');
+  const [newPmColor, setNewPmColor] = useState(MORANDI_PALETTE[6]);
+
   useBackClose(open, () => setOpen(false));
+  useBackClose(isAddPmOpen, () => setIsAddPmOpen(false));
 
   const { allMap, primaryList, secondaryBalanceList } = useMemo(
     () => getUnifiedChannels(directMethods, balanceAccounts),
@@ -85,7 +94,7 @@ export const ChannelSelectorTrigger: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y space-y-4 pr-0.5">
+            <SmartScroll className="flex-1" innerClassName="space-y-4 pr-0.5 pb-1">
               {/* Primary Channels (校园卡 + Direct Payment Channels) */}
               <div className="space-y-2">
                 <div className="text-xs font-bold text-[var(--text-secondary)]">
@@ -181,7 +190,86 @@ export const ChannelSelectorTrigger: React.FC<Props> = ({
                   </div>
                 </div>
               )}
+
+              {onQuickAddPaymentMethod && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewPmName('');
+                    setNewPmColor(MORANDI_PALETTE[6]);
+                    setIsAddPmOpen(true);
+                  }}
+                  className="w-full py-2.5 rounded-2xl border border-dashed border-[var(--accent)]/60 bg-[var(--accent)]/8 text-[var(--accent)] text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>添加新的支付方式</span>
+                </button>
+              )}
+            </SmartScroll>
+          </div>
+        </div>
+      )}
+
+      {/* Level-3 Quick-Add Direct Payment Method Sheet */}
+      {isAddPmOpen && onQuickAddPaymentMethod && (
+        <div
+          onClick={() => setIsAddPmOpen(false)}
+          className="fixed inset-0 z-[72] flex items-end justify-center bg-black/50 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold">添加新支付方式</h3>
+              <button
+                type="button"
+                onClick={() => setIsAddPmOpen(false)}
+                className="p-1.5 rounded-full text-[var(--text-secondary)]"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
+            <input
+              type="text"
+              autoFocus
+              value={newPmName}
+              onChange={(e) => setNewPmName(e.target.value)}
+              placeholder="如：云闪付、京东白条、招行信用卡"
+              className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-semibold outline-none"
+            />
+            <div className="flex flex-wrap gap-2">
+              {MORANDI_PALETTE.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setNewPmColor(c)}
+                  className={`w-6 h-6 rounded-full ${
+                    newPmColor === c ? 'ring-2 ring-[var(--accent)] scale-110' : ''
+                  }`}
+                  style={{ backgroundColor: c }}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={!newPmName.trim()}
+              onClick={() => {
+                const created: PaymentMethod = {
+                  id: `pm_custom_${Date.now().toString(36)}`,
+                  name: newPmName.trim(),
+                  color: newPmColor,
+                  icon: 'CreditCard',
+                };
+                onQuickAddPaymentMethod(created);
+                onSelect(created.id);
+                setIsAddPmOpen(false);
+                setOpen(false);
+              }}
+              className="w-full py-3 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white text-sm font-bold shadow-md"
+            >
+              添加并使用
+            </button>
           </div>
         </div>
       )}

@@ -1,5 +1,5 @@
 export const GITHUB_REPO = 'Mr-QT/zhouyueji';
-export const APP_BUNDLE_VERSION = '1.6.6';
+export const APP_BUNDLE_VERSION = '1.7.0';
 
 export interface NativeUpdateEvent {
   state:

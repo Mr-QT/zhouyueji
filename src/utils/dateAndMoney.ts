@@ -127,8 +127,26 @@ export function convertCNYToCurrency(
   return Number((cnyAmount / (rate || 1)).toFixed(2));
 }
 
+export function getEffectiveSubRate(
+  sub: SubscriptionItem,
+  rates: Record<CurrencyCode, number>
+): number {
+  if (sub.currency === 'CNY') return 1;
+  if (sub.lockedRate && sub.lockedRate > 0) return sub.lockedRate;
+  return rates[sub.currency] ?? DEFAULT_RATES_TO_CNY[sub.currency] ?? 1;
+}
+
+export function convertSubToCNY(
+  sub: SubscriptionItem,
+  rates: Record<CurrencyCode, number>
+): number {
+  if (sub.currency === 'CNY') return Number((sub.amount || 0).toFixed(2));
+  const rate = getEffectiveSubRate(sub, rates);
+  return Number(((sub.amount || 0) * rate).toFixed(2));
+}
+
 export function getMonthlyEquivalentCNY(sub: SubscriptionItem, rates: Record<CurrencyCode, number>): number {
-  const cny = convertToCNY(sub.amount || 0, sub.currency, rates);
+  const cny = convertSubToCNY(sub, rates);
   if (sub.cycle === 'monthly') return cny;
   if (sub.cycle === 'quarterly') return Number((cny / 3).toFixed(2));
   return Number((cny / 12).toFixed(2));
@@ -166,7 +184,9 @@ export function isBillingMonth(sub: SubscriptionItem, targetYM: string): boolean
 export function getNextBillingInfo(sub: SubscriptionItem, today: Date = new Date()): { nextDateStr: string; daysLeft: number } {
   const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const effectiveDay =
-    sub.cycle === 'quarterly' && sub.startDate
+    sub.billingEndOfMonth
+      ? 31
+      : sub.cycle === 'quarterly' && sub.startDate
       ? Number(sub.startDate.slice(8, 10)) || sub.billingDay
       : sub.billingDay;
 
@@ -307,7 +327,8 @@ export function deductBalanceForTx(
 
 /**
  * Smart Meal-First Weekly Category Budget Auto-Allocation:
- * Sums strictly to `weeklyTotal`, prioritizing 早餐/午餐/晚餐/饮品水果 (~68%), 洗浴热水/日用 (~16%), 交通/其他 (~16%).
+ * Meal-First Allocation: allocates ONLY to the 3 meals (早餐 : 午餐 : 晚餐 = 1 : 8 : 8, breakfast ≈ 1/8 of lunch/dinner),
+ * using ~75% of weeklyTotal so the remaining ~25% stays freely assignable in real-time remaining budget.
  */
 export function allocateMealFirstBudgets(
   weeklyTotal: number,
@@ -317,20 +338,15 @@ export function allocateMealFirstBudgets(
   const expCats = categories.filter((c) => c.type === 'expense' && c.id !== 'exp_subscription');
   const catIds = new Set(expCats.map((c) => c.id));
 
+  const mealPool = Number((weeklyTotal * 0.75).toFixed(2));
   const weights: { id: string; ratio: number }[] = [
-    { id: 'exp_lunch', ratio: 0.26 },
-    { id: 'exp_dinner', ratio: 0.26 },
-    { id: 'exp_breakfast', ratio: 0.11 },
-    { id: 'exp_snack', ratio: 0.05 },
-    { id: 'exp_fruit', ratio: 0.05 },
-    { id: 'exp_hotwater', ratio: 0.04 },
-    { id: 'exp_daily', ratio: 0.10 },
-    { id: 'exp_transport', ratio: 0.05 },
-    { id: 'exp_other', ratio: 0.08 },
+    { id: 'exp_breakfast', ratio: 1 },
+    { id: 'exp_lunch', ratio: 8 },
+    { id: 'exp_dinner', ratio: 8 },
   ].filter((w) => catIds.has(w.id));
 
   if (weights.length === 0) {
-    return { [expCats[0]?.id || 'exp_other']: weeklyTotal };
+    return {};
   }
 
   const totalRatio = weights.reduce((s, w) => s + w.ratio, 0);
@@ -340,9 +356,9 @@ export function allocateMealFirstBudgets(
   for (let i = 0; i < weights.length; i++) {
     const w = weights[i];
     if (i === weights.length - 1) {
-      result[w.id] = Math.max(0, Number((weeklyTotal - allocatedSum).toFixed(2)));
+      result[w.id] = Math.max(0, Math.round(mealPool - allocatedSum));
     } else {
-      const val = Math.floor((weeklyTotal * (w.ratio / totalRatio)));
+      const val = Math.round(mealPool * (w.ratio / totalRatio));
       result[w.id] = val;
       allocatedSum += val;
     }
@@ -355,6 +371,7 @@ export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Da
   const currentYM = formatMonthYM(today);
   const processedSet = new Set(data.processedBillingKeys || []);
   let currentAccounts = data.balanceAccounts;
+  let updatedSubs = data.subscriptions;
   const newTransactions: Transaction[] = [];
   let changed = false;
 
@@ -367,19 +384,34 @@ export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Da
     const totalDiff = (cy - sy) * 12 + (cm - sm);
     const startOffset = Math.max(0, totalDiff - 12);
 
+    let latestBillRate: number | undefined;
+    let latestBillDate: string | undefined;
+
     for (let mOff = startOffset; mOff <= totalDiff; mOff++) {
       const d = new Date(sy, sm - 1 + mOff, 1);
       const ym = formatMonthYM(d);
       if (!isBillingMonth(sub, ym)) continue;
 
-      const day = clampBillingDay(d.getFullYear(), d.getMonth() + 1, sub.billingDay);
+      const day = clampBillingDay(
+        d.getFullYear(),
+        d.getMonth() + 1,
+        sub.billingEndOfMonth ? 31 : sub.billingDay
+      );
       const billDateStr = formatDateYMD(new Date(d.getFullYear(), d.getMonth(), day));
       if (billDateStr > todayYMD) continue;
 
       const periodKey = `${sub.id}_${ym}`;
       if (processedSet.has(periodKey)) continue;
 
-      const cnyAmount = convertToCNY(sub.amount, sub.currency, data.exchangeRates.ratesToCNY);
+      // On billing day: calculate exchange rate once and lock it for this cycle until next billing day
+      const rateAtBilling =
+        sub.currency === 'CNY'
+          ? 1
+          : data.exchangeRates.ratesToCNY[sub.currency] ?? DEFAULT_RATES_TO_CNY[sub.currency] ?? 1;
+      const cnyAmount = Number((sub.amount * rateAtBilling).toFixed(2));
+      latestBillRate = rateAtBilling;
+      latestBillDate = billDateStr;
+
       const rawTx: Transaction = {
         id: `tx_auto_${periodKey}_${Date.now().toString(36)}`,
         type: 'expense',
@@ -408,11 +440,20 @@ export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Da
       processedSet.add(periodKey);
       changed = true;
     }
+
+    if (latestBillRate !== undefined && sub.currency !== 'CNY') {
+      updatedSubs = updatedSubs.map((s) =>
+        s.id === sub.id
+          ? { ...s, lockedRate: latestBillRate, lockedRateDate: latestBillDate }
+          : s
+      );
+    }
   }
 
   if (!changed) return data;
   return {
     ...data,
+    subscriptions: updatedSubs,
     balanceAccounts: currentAccounts,
     transactions: [...newTransactions, ...data.transactions],
     processedBillingKeys: Array.from(processedSet),
@@ -442,10 +483,15 @@ export function createDefaultSavingsConfig(): SavingsConfig {
 export function createInitialAppData(): AppData {
   const cats = DEFAULT_CATEGORIES;
   return {
-    version: 3,
+    version: 4,
     theme: 'light',
     monthlyCalcMode: 'actual',
-    lastPaymentMethodId: 'pm_bal_campus',
+    budgetPhase: 'allowance',
+    pocketMoney: {
+      balance: 0,
+      minThreshold: 500,
+    },
+    lastPaymentMethodId: 'pm_wechat',
     categories: cats,
     paymentMethods: DEFAULT_DIRECT_PAYMENT_METHODS,
     balanceAccounts: DEFAULT_BALANCE_ACCOUNTS,
@@ -458,6 +504,7 @@ export function createInitialAppData(): AppData {
     },
     exchangeRates: {
       ratesToCNY: { ...DEFAULT_RATES_TO_CNY },
+      displayCurrency: 'USD',
       lastUpdated: '默认基准汇率',
       manualOverrides: {},
     },
@@ -556,6 +603,14 @@ export function loadAppData(): AppData {
       ...init,
       ...parsed,
       version: 4,
+      budgetPhase: parsed.budgetPhase === 'pocket' ? 'pocket' : 'allowance',
+      pocketMoney: {
+        balance: typeof parsed.pocketMoney?.balance === 'number' ? parsed.pocketMoney.balance : 0,
+        minThreshold:
+          typeof parsed.pocketMoney?.minThreshold === 'number'
+            ? parsed.pocketMoney.minThreshold
+            : 500,
+      },
       lastPaymentMethodId:
         parsed.lastPaymentMethodId === 'pm_campus'
           ? balAccounts.some((b) => b.id === 'bal_campus')

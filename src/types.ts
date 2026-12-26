@@ -12,6 +12,13 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type MonthlyCalcMode = 'actual' | 'amortized';
 
+export type BudgetPhaseMode = 'allowance' | 'pocket';
+
+export interface PocketMoneyConfig {
+  balance: number;
+  minThreshold: number;
+}
+
 export interface Category {
   id: string;
   name: string;
@@ -74,6 +81,8 @@ export interface Transaction {
   /** Bookkeeping link for reversible balance deduction on edit/delete */
   deductedBalanceId?: string;
   deductedNativeAmount?: number;
+  /** Signed delta applied to pocketMoney.balance when created/edited in pocket mode (for exact rollback) */
+  affectedPocketDelta?: number;
   subscriptionId?: string;
   billingPeriodKey?: string;
   createdAt: number;
@@ -90,8 +99,13 @@ export interface SubscriptionItem {
   cycle: BillingCycle;
   billingDay: number;
   billingMonth?: number;
+  /** If true, always uses the actual last day of each month (28/29/30/31) */
+  billingEndOfMonth?: boolean;
   startMonth: string;
   startDate?: string;
+  /** Exchange rate locked on the most recent billing day until the next billing cycle */
+  lockedRate?: number;
+  lockedRateDate?: string;
   paymentMethodId?: string;
   categoryId: string;
   status: SubscriptionStatus;
@@ -148,6 +162,8 @@ export interface AppData {
   version: number;
   theme: ThemeMode;
   monthlyCalcMode: MonthlyCalcMode;
+  budgetPhase: BudgetPhaseMode;
+  pocketMoney: PocketMoneyConfig;
   lastPaymentMethodId: string;
   categories: Category[];
   paymentMethods: PaymentMethod[];

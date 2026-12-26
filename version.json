@@ -1,9 +1,9 @@
 {
-    "version":  "1.6.6",
+    "version":  "1.7.0",
     "versionCode":  6,
     "minNativeCode":  6,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.6/web-bundle-v1.6.6.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.6.6/zhouyueji-v1.6.6.apk",
-    "notes":  "1. 自动扣费主卡片标题改为「固定订阅 + 按量计费」并自动汇总当月已结算按量费用；2. 年付订阅支持精确设置每年「月/日」扣费，季付订阅支持设置「首次购买日期」按每 3 个月自动推算下期扣费；3. 自动扣费新增/编辑弹窗的备注框移至「卡片配色与图标」上方；4. 设置页「载入示例数据」升级为「恢复初始设置」（带二次确认，完整还原至最新版本全新初始状态）。",
-    "publishedAt":  "2026-12-25"
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.7.0/web-bundle-v1.7.0.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.7.0/zhouyueji-v1.7.0.apk",
+    "notes":  "1. 首页新增「有生活费 / 零钱模式」一键切换：有生活费阶段周收入/红包自动计入周预算；无生活费阶段启用零钱池（非支付方式，记账自动扣零钱、收入自动入零钱），支持最低保有警戒线提醒并自动隐藏每日额度；2. 预算弹窗升级为双列速览视图，顶部实时计算已分配/待分配余额，「三餐优先分配」仅分配三餐且早餐约为午晚餐的 1/8；3. 自动扣费与余额管理卡片支持长按 450ms 触感拖动排序（防误触）；4. 按量计费新增「每月最后一天」按钮，自动适配 28/29/30/31 日；外币订阅按扣款当天锁定汇率直至下次扣费；5. 全部预设分类与支付方式均可点击编辑；「+」记账页新增三级「添加分类」与「添加支付方式」快捷入口（独立防穿透滚动）。",
+    "publishedAt":  "2026-12-26"
 }

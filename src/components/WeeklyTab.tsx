@@ -14,19 +14,20 @@ import {
   Settings,
   CalendarRange,
   X,
+  Coins,
 } from 'lucide-react';
-import { AppData, Category, Transaction } from '../types';
+import { AppData, BudgetPhaseMode, Category, PocketMoneyConfig, Transaction } from '../types';
 import {
   formatDateYMD,
   formatMoney,
   formatMonthYM,
   getRemainingDaysInWeek,
   getUnifiedChannels,
-  getWeekdayCN,
   getWeekRange,
 } from '../utils/dateAndMoney';
 import { useBackClose } from '../utils/backStack';
 import { DynamicIcon } from './DynamicIcon';
+import { ConfirmState } from './ConfirmDialog';
 import { SmartScroll } from './SmartScroll';
 
 interface Props {
@@ -42,6 +43,9 @@ interface Props {
   onOpenDailyAllowance: () => void;
   onOpenSavingsVault: () => void;
   onOpenSettings: () => void;
+  onChangeBudgetPhase: (phase: BudgetPhaseMode) => void;
+  onUpdatePocketMoney: (cfg: PocketMoneyConfig) => void;
+  onRequestConfirm: (cfg: ConfirmState) => void;
   onLoadDemoData: () => void;
 }
 
@@ -58,6 +62,9 @@ export const WeeklyTab: React.FC<Props> = ({
   onOpenDailyAllowance,
   onOpenSavingsVault,
   onOpenSettings,
+  onChangeBudgetPhase,
+  onUpdatePocketMoney,
+  onRequestConfirm,
   onLoadDemoData,
 }) => {
   const week = useMemo(() => getWeekRange(weekAnchor), [weekAnchor]);
@@ -113,10 +120,26 @@ export const WeeklyTab: React.FC<Props> = ({
     };
   }, [periodTxs]);
 
-  const weeklyBudget = data.budgets.weeklyTotal;
+  // Pocket Money editor modal state
+  const [isPocketModalOpen, setIsPocketModalOpen] = useState(false);
+  const [draftPocketBal, setDraftPocketBal] = useState('');
+  const [draftPocketMin, setDraftPocketMin] = useState('');
+  useBackClose(isPocketModalOpen, () => setIsPocketModalOpen(false));
+
+  const isPocketMode = data.budgetPhase === 'pocket';
+  const pocketBal = data.pocketMoney?.balance ?? 0;
+  const pocketMin = data.pocketMoney?.minThreshold ?? 500;
+  const isPocketLow = isPocketMode && pocketMin > 0 && pocketBal <= pocketMin;
+
+  // In Allowance mode: weekly income (e.g. small red packets) is ALSO added into this week's available budget!
+  const weeklyBudgetBase = data.budgets.weeklyTotal;
+  const weeklyBudget =
+    !isPocketMode && weeklyBudgetBase > 0
+      ? Number((weeklyBudgetBase + totalIncome).toFixed(2))
+      : weeklyBudgetBase;
   const budgetUsed = dailyOnlyExpense;
   const budgetPct = weeklyBudget > 0 ? Math.min(100, (budgetUsed / weeklyBudget) * 100) : 0;
-  const isOverBudget = !customRange && weeklyBudget > 0 && budgetUsed > weeklyBudget;
+  const isOverBudget = !isPocketMode && !customRange && weeklyBudget > 0 && budgetUsed > weeklyBudget;
 
   const remainingDays = useMemo(
     () => getRemainingDaysInWeek(week.startStr, week.endStr, new Date()),
@@ -127,30 +150,26 @@ export const WeeklyTab: React.FC<Props> = ({
       ? Number(((weeklyBudget - budgetUsed) / remainingDays).toFixed(1))
       : 0;
 
-  const groupedDays = useMemo(() => {
-    const groups: { date: string; dayExpense: number; dayIncome: number; items: Transaction[] }[] = [];
-    const map = new Map<string, Transaction[]>();
-    for (const tx of periodTxs) {
-      const arr = map.get(tx.date) || [];
-      arr.push(tx);
-      map.set(tx.date, arr);
-    }
-    for (const [date, items] of map.entries()) {
-      let dExp = 0;
-      let dInc = 0;
-      items.forEach((i) => {
-        if (i.type === 'expense') dExp += i.amount;
-        else dInc += i.amount;
-      });
-      groups.push({
-        date,
-        dayExpense: Number(dExp.toFixed(2)),
-        dayIncome: Number(dInc.toFixed(2)),
-        items,
-      });
-    }
-    return groups;
-  }, [periodTxs]);
+  const openPocketModal = () => {
+    setDraftPocketBal(String(pocketBal));
+    setDraftPocketMin(String(pocketMin));
+    setIsPocketModalOpen(true);
+  };
+
+  const handleSavePocketModal = () => {
+    const nextBal = Number((parseFloat(draftPocketBal) || 0).toFixed(2));
+    const nextMin = Math.max(0, Number((parseFloat(draftPocketMin) || 0).toFixed(2)));
+    onRequestConfirm({
+      title: '确认修改零钱设置？',
+      message: `当前可支配零钱将设为 ¥${nextBal}，最低保有警戒线设为 ¥${nextMin}。`,
+      confirmText: '确认修改',
+      variant: 'primary',
+      onConfirm: () => {
+        onUpdatePocketMoney({ balance: nextBal, minThreshold: nextMin });
+        setIsPocketModalOpen(false);
+      },
+    });
+  };
 
   const weekLabel = `${week.startStr.slice(5).replace('-', '/')} - ${week.endStr.slice(5).replace('-', '/')}`;
   const customLabel = customRange
@@ -196,16 +215,39 @@ export const WeeklyTab: React.FC<Props> = ({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Fixed Top Bar (Never scrolls away!) */}
+      {/* Fixed Top Bar with Allowance / Pocket Money Mode Switcher */}
       <div className="shrink-0 px-4 pt-3 pb-2.5 flex items-center justify-between gap-2 bg-[var(--bg-page)]">
-        <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight">周月记</h1>
-          <p className="text-xs text-[var(--text-secondary)] truncate">省钱存钱 · 每周可控</p>
+        <div className="flex items-center gap-2 min-w-0">
+          <h1 className="text-xl font-bold tracking-tight shrink-0">周月记</h1>
+          <div className="flex items-center rounded-full bg-[var(--bg-card)] border border-[var(--border-soft)] p-0.5 text-[11px] shrink-0">
+            <button
+              type="button"
+              onClick={() => onChangeBudgetPhase('allowance')}
+              className={`px-2 py-0.5 rounded-full font-semibold transition-all ${
+                !isPocketMode
+                  ? 'bg-[var(--accent)] text-white shadow-2xs'
+                  : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              有生活费
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeBudgetPhase('pocket')}
+              className={`px-2 py-0.5 rounded-full font-semibold transition-all ${
+                isPocketMode
+                  ? 'bg-amber-500 text-white shadow-2xs'
+                  : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              零钱模式
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={onOpenSearch}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] shadow-2xs text-xs font-medium text-[var(--text-secondary)] active:scale-95 transition-transform"
+            className="flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-soft)] shadow-2xs text-xs font-medium text-[var(--text-secondary)] active:scale-95 transition-transform"
           >
             <Search className="w-4 h-4 text-[var(--accent)]" />
             <span>查账</span>
@@ -280,94 +322,155 @@ export const WeeklyTab: React.FC<Props> = ({
               >
                 <CalendarRange className="w-3.5 h-3.5" />
               </button>
-              <button
-                onClick={onOpenBudgetModal}
-                className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2.5 py-1 rounded-xl bg-[var(--bg-subtle)] whitespace-nowrap"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>调预算</span>
-              </button>
+              {isPocketMode ? (
+                <button
+                  onClick={openPocketModal}
+                  className="flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 px-2.5 py-1 rounded-xl bg-amber-500/12 font-semibold whitespace-nowrap"
+                >
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>设零钱</span>
+                </button>
+              ) : (
+                <button
+                  onClick={onOpenBudgetModal}
+                  className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2.5 py-1 rounded-xl bg-[var(--bg-subtle)] whitespace-nowrap"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>调预算</span>
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <div className="text-xs text-[var(--text-secondary)] mb-1">
-                {customRange ? '所选区间日常花销' : '本周日常花销'}
-              </div>
-              <div className="text-3xl font-extrabold tracking-tight">
-                {formatMoney(dailyOnlyExpense)}
-              </div>
-              {totalExpense > dailyOnlyExpense && (
-                <div className="text-[11px] text-[var(--text-secondary)] mt-1 flex items-center gap-1">
-                  <Repeat className="w-3 h-3 text-[var(--accent)] shrink-0" />
-                  <span>另含自动扣费 {formatMoney(totalExpense - dailyOnlyExpense)}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="text-right space-y-1 shrink-0">
-              {!customRange && weeklyBudget > 0 && (
-                <div>
-                  <div className="text-[11px] text-[var(--text-secondary)]">
-                    {isOverBudget ? '已超支' : '本周剩余预算'}
+          {isPocketMode ? (
+            <>
+              {/* Pocket Money Mode Hero Display (No Daily Allowance!) */}
+              <div className="flex items-end justify-between gap-2">
+                <div onClick={openPocketModal} className="cursor-pointer">
+                  <div className="text-xs text-[var(--text-secondary)] mb-1 flex items-center gap-1">
+                    <span>可支配零钱余额</span>
+                    <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">
+                      · 最低保有 ¥{pocketMin}
+                    </span>
                   </div>
                   <div
-                    className={`text-base font-bold ${
-                      isOverBudget ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'
+                    className={`text-3xl font-extrabold tracking-tight ${
+                      isPocketLow ? 'text-rose-500' : ''
                     }`}
                   >
-                    {isOverBudget
-                      ? `+${formatMoney(budgetUsed - weeklyBudget)}`
-                      : formatMoney(weeklyBudget - budgetUsed)}
+                    {formatMoney(pocketBal)}
+                  </div>
+                </div>
+
+                <div className="text-right space-y-1 shrink-0">
+                  <div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      {customRange ? '区间花销' : '本周花销'}
+                    </div>
+                    <div className="text-base font-bold text-[var(--text-primary)]">
+                      {formatMoney(dailyOnlyExpense)}
+                    </div>
+                  </div>
+                  {totalIncome > 0 && (
+                    <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                      收 +{formatMoney(totalIncome)}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {isPocketLow && (
+                <div className="rounded-2xl bg-rose-500/10 border border-rose-500/20 px-3 py-2 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400 font-medium">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>零钱已低于最低保有警戒线 ¥{pocketMin}，请注意控制花销！</span>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {/* Allowance Mode Hero Display */}
+              <div className="flex items-end justify-between gap-2">
+                <div>
+                  <div className="text-xs text-[var(--text-secondary)] mb-1">
+                    {customRange ? '所选区间日常花销' : '本周日常花销'}
+                  </div>
+                  <div className="text-3xl font-extrabold tracking-tight">
+                    {formatMoney(dailyOnlyExpense)}
+                  </div>
+                  {totalExpense > dailyOnlyExpense && (
+                    <div className="text-[11px] text-[var(--text-secondary)] mt-1 flex items-center gap-1">
+                      <Repeat className="w-3 h-3 text-[var(--accent)] shrink-0" />
+                      <span>另含自动扣费 {formatMoney(totalExpense - dailyOnlyExpense)}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="text-right space-y-1 shrink-0">
+                  {!customRange && weeklyBudget > 0 && (
+                    <div>
+                      <div className="text-[11px] text-[var(--text-secondary)]">
+                        {isOverBudget ? '已超支' : '本周剩余预算'}
+                      </div>
+                      <div
+                        className={`text-base font-bold ${
+                          isOverBudget ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {isOverBudget
+                          ? `+${formatMoney(budgetUsed - weeklyBudget)}`
+                          : formatMoney(weeklyBudget - budgetUsed)}
+                      </div>
+                    </div>
+                  )}
+                  {totalIncome > 0 && (
+                    <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                      含红包/收入 +{formatMoney(totalIncome)}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {!customRange && weeklyBudget > 0 && (
+                <div className="space-y-1.5">
+                  <div className="h-2.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        isOverBudget
+                          ? 'bg-rose-500'
+                          : budgetPct >= 80
+                          ? 'bg-amber-400'
+                          : 'bg-[var(--accent)]'
+                      }`}
+                      style={{ width: `${budgetPct}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-[11px] text-[var(--text-secondary)]">
+                    <span>已用 {Math.round((budgetUsed / weeklyBudget) * 100)}%</span>
+                    <span>
+                      本周可用预算 {formatMoney(weeklyBudget, 'CNY', false)}
+                    </span>
                   </div>
                 </div>
               )}
-              {totalIncome > 0 && (
-                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                  收 +{formatMoney(totalIncome)}
-                </div>
+
+              {!customRange && weeklyBudget > 0 && (
+                <button
+                  onClick={onOpenDailyAllowance}
+                  className="w-full pt-2.5 border-t border-[var(--border-soft)] flex items-center justify-between text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:opacity-75"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <CalendarClock className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                    <span>
+                      余下每天平均可用{' '}
+                      <strong className="text-[var(--text-primary)]">¥{dailyAllowancePreview}/天</strong>
+                    </span>
+                  </div>
+                  <span className="text-[var(--accent)] font-semibold whitespace-nowrap">
+                    各部每日额度 ›
+                  </span>
+                </button>
               )}
-            </div>
-          </div>
-
-          {!customRange && weeklyBudget > 0 && (
-            <div className="space-y-1.5">
-              <div className="h-2.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    isOverBudget
-                      ? 'bg-rose-500'
-                      : budgetPct >= 80
-                      ? 'bg-amber-400'
-                      : 'bg-[var(--accent)]'
-                  }`}
-                  style={{ width: `${budgetPct}%` }}
-                />
-              </div>
-              <div className="flex justify-between text-[11px] text-[var(--text-secondary)]">
-                <span>已用 {Math.round((budgetUsed / weeklyBudget) * 100)}%</span>
-                <span>每周总预算 {formatMoney(weeklyBudget, 'CNY', false)}</span>
-              </div>
-            </div>
-          )}
-
-          {!customRange && weeklyBudget > 0 && (
-            <button
-              onClick={onOpenDailyAllowance}
-              className="w-full pt-2.5 border-t border-[var(--border-soft)] flex items-center justify-between text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:opacity-75"
-            >
-              <div className="flex items-center gap-1.5">
-                <CalendarClock className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                <span>
-                  余下每天平均可用{' '}
-                  <strong className="text-[var(--text-primary)]">¥{dailyAllowancePreview}/天</strong>
-                </span>
-              </div>
-              <span className="text-[var(--accent)] font-semibold whitespace-nowrap">
-                各部每日额度 ›
-              </span>
-            </button>
+            </>
           )}
         </div>
 
@@ -533,6 +636,71 @@ export const WeeklyTab: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {/* Pocket Money Settings Modal */}
+      {isPocketModalOpen && (
+        <div
+          onClick={() => setIsPocketModalOpen(false)}
+          className="fixed inset-0 z-[58] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl bg-[var(--bg-card)] border-t border-[var(--border-soft)] p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold">零钱模式设置</h3>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  可支配闲钱池（非支付方式）· 记账自动扣减、收入自动增加
+                </p>
+              </div>
+              <button
+                onClick={() => setIsPocketModalOpen(false)}
+                className="p-1.5 rounded-full text-[var(--text-secondary)]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1">
+                  当前可支配零钱余额 (¥)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={draftPocketBal}
+                  onChange={(e) => setDraftPocketBal(e.target.value)}
+                  placeholder="如 4500"
+                  className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-base font-extrabold outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1">
+                  最低保有警戒线 (¥，低于此额首页红字提醒)
+                </label>
+                <input
+                  type="number"
+                  step="1"
+                  value={draftPocketMin}
+                  onChange={(e) => setDraftPocketMin(e.target.value)}
+                  placeholder="如 500"
+                  className="w-full min-w-0 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              onClick={handleSavePocketModal}
+              className="w-full py-3 rounded-2xl bg-amber-500 text-white text-sm font-bold shadow-md"
+            >
+              保存零钱设置
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Custom Date Range Picker Sheet (Ephemeral, restores to natural week automatically!) */}
       {isRangePickerOpen && (
