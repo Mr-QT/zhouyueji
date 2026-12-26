@@ -1,9 +1,9 @@
 {
-    "version":  "1.7.0",
+    "version":  "1.7.1",
     "versionCode":  6,
     "minNativeCode":  6,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.7.0/web-bundle-v1.7.0.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.7.0/zhouyueji-v1.7.0.apk",
-    "notes":  "1. 首页新增「有生活费 / 零钱模式」一键切换：有生活费阶段周收入/红包自动计入周预算；无生活费阶段启用零钱池（非支付方式，记账自动扣零钱、收入自动入零钱），支持最低保有警戒线提醒并自动隐藏每日额度；2. 预算弹窗升级为双列速览视图，顶部实时计算已分配/待分配余额，「三餐优先分配」仅分配三餐且早餐约为午晚餐的 1/8；3. 自动扣费与余额管理卡片支持长按 450ms 触感拖动排序（防误触）；4. 按量计费新增「每月最后一天」按钮，自动适配 28/29/30/31 日；外币订阅按扣款当天锁定汇率直至下次扣费；5. 全部预设分类与支付方式均可点击编辑；「+」记账页新增三级「添加分类」与「添加支付方式」快捷入口（独立防穿透滚动）。",
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.7.1/web-bundle-v1.7.1.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.7.1/zhouyueji-v1.7.1.apk",
+    "notes":  "1. 首页模式名称精简为「预算模式」与「零钱模式」；2. 修复长按拖动卡片时背景跟随滑动的问题（采用非被动 touchmove 拦截 + SmartScroll 拖动锁死双重保障）；收支分类管理与支付方式管理同步支持长按 450ms 拖动调顺序；3. 预算模式下使用「微信支付」记账时，同步自动扣减/增加零钱池余额（编辑或删除账单自动回滚）。",
     "publishedAt":  "2026-12-26"
 }

@@ -4,6 +4,7 @@ interface Props {
   children: React.ReactNode;
   className?: string;
   innerClassName?: string;
+  scrollLocked?: boolean;
 }
 
 /**
@@ -14,11 +15,13 @@ interface Props {
  *   locks scrolling (`overflow-y-hidden`) so there is ZERO wobble.
  * - The instant any card or text extends even 2px past the visible bottom, unlocks smooth
  *   isolated scrolling (`overflow-y-auto touch-pan-y`).
+ * - When `scrollLocked` is true (e.g. during long-press card drag), immediately freezes scrolling.
  */
 export const SmartScroll: React.FC<Props> = ({
   children,
   className = '',
   innerClassName = '',
+  scrollLocked = false,
 }) => {
   const outerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
@@ -71,7 +74,11 @@ export const SmartScroll: React.FC<Props> = ({
     <div
       ref={outerRef}
       className={`min-h-0 overscroll-none ${
-        canScroll ? 'overflow-y-auto touch-pan-y' : 'overflow-y-hidden'
+        scrollLocked
+          ? 'overflow-y-hidden touch-none'
+          : canScroll
+          ? 'overflow-y-auto touch-pan-y'
+          : 'overflow-y-hidden'
       } ${className}`}
     >
       <div ref={innerRef} className={innerClassName}>

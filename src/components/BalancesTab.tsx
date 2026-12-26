@@ -277,7 +277,11 @@ export const BalancesTab: React.FC<Props> = ({
       </div>
 
       {/* SmartScroll Content Area */}
-      <SmartScroll className="flex-1 px-4" innerClassName="pb-3 space-y-3.5">
+      <SmartScroll
+        className="flex-1 px-4"
+        innerClassName="pb-3 space-y-3.5"
+        scrollLocked={Boolean(draggingId)}
+      >
         {/* Redesigned Clean Hero Balance Card */}
         <div className="rounded-3xl bg-gradient-to-br from-[#3E54AC] to-[#655DBB] text-white p-5 shadow-md space-y-4">
           <div className="flex items-start justify-between gap-2">

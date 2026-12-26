@@ -31,6 +31,7 @@ import {
 } from '../utils/dateAndMoney';
 import { GITHUB_REPO, getCurrentAppVersion, ReleaseCheckResult } from '../utils/updater';
 import { useBackClose } from '../utils/backStack';
+import { useLongPressReorder } from '../utils/useLongPressReorder';
 import { DynamicIcon } from './DynamicIcon';
 import { ConfirmState } from './ConfirmDialog';
 import { SmartScroll } from './SmartScroll';
@@ -87,6 +88,27 @@ export const SettingsModal: React.FC<Props> = ({
   const [editingPmId, setEditingPmId] = useState<string | null>(null);
   const [newPmName, setNewPmName] = useState('');
   const [newPmColor, setNewPmColor] = useState(MORANDI_PALETTE[6]);
+
+  const filteredCatsForTab = data.categories.filter((c) => c.type === catTabType);
+
+  const handleReorderCategoriesForTab = (orderedIds: string[]) => {
+    const map = new Map(filteredCatsForTab.map((c) => [c.id, c]));
+    const reorderedTab = orderedIds.map((id) => map.get(id)).filter(Boolean) as Category[];
+    const others = data.categories.filter((c) => c.type !== catTabType);
+    onUpdateCategories(catTabType === 'expense' ? [...reorderedTab, ...others] : [...others, ...reorderedTab]);
+  };
+
+  const handleReorderPaymentMethods = (orderedIds: string[]) => {
+    const map = new Map(data.paymentMethods.map((p) => [p.id, p]));
+    const next = orderedIds.map((id) => map.get(id)).filter(Boolean) as PaymentMethod[];
+    for (const p of data.paymentMethods) {
+      if (!orderedIds.includes(p.id)) next.push(p);
+    }
+    onUpdatePaymentMethods(next);
+  };
+
+  const catDrag = useLongPressReorder(filteredCatsForTab, handleReorderCategoriesForTab);
+  const pmDrag = useLongPressReorder(data.paymentMethods, handleReorderPaymentMethods);
 
   if (!isOpen) return null;
 
@@ -523,21 +545,34 @@ export const SettingsModal: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Existing Categories List (Click ANY category including presets to edit!) */}
-            <SmartScroll className="flex-1" innerClassName="space-y-1.5 pr-0.5">
-              {data.categories
-                .filter((c) => c.type === catTabType)
-                .map((cat) => (
+            {/* Existing Categories List (Tap to edit, long-press 450ms to drag-reorder!) */}
+            <SmartScroll
+              className="flex-1"
+              innerClassName="space-y-1.5 pr-0.5"
+              scrollLocked={Boolean(catDrag.draggingId)}
+            >
+              {filteredCatsForTab.map((cat) => {
+                const isDragging = catDrag.draggingId === cat.id;
+                return (
                   <div
                     key={cat.id}
+                    {...catDrag.getHandlers(cat.id)}
                     onClick={() => {
+                      if (catDrag.shouldSuppressClick()) return;
                       setEditingCatId(cat.id);
                       setNewCatName(cat.name);
                       setNewCatIcon(cat.icon);
                       setNewCatColor(cat.color);
                     }}
-                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-2xl cursor-pointer transition-colors ${
-                      editingCatId === cat.id
+                    style={
+                      isDragging
+                        ? { transform: `translateY(${catDrag.dragOffsetY}px) scale(1.02)`, zIndex: 30 }
+                        : undefined
+                    }
+                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-2xl cursor-pointer transition-shadow select-none ${
+                      isDragging
+                        ? 'bg-[var(--bg-card)] ring-2 ring-[var(--accent)] shadow-lg relative'
+                        : editingCatId === cat.id
                         ? 'bg-[var(--accent)]/12 ring-1 ring-[var(--accent)]'
                         : 'bg-[var(--bg-subtle)]/50'
                     }`}
@@ -552,9 +587,9 @@ export const SettingsModal: React.FC<Props> = ({
                       <span className="text-xs font-semibold truncate">{cat.name}</span>
                     </div>
                     <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <span className="text-[10px] text-[var(--text-secondary)] mr-1">点击编辑</span>
+                      <span className="text-[10px] text-[var(--text-secondary)] mr-1">点击编辑·长按拖动</span>
                       {cat.id !== 'exp_subscription' &&
-                        data.categories.filter((x) => x.type === catTabType).length > 2 && (
+                        filteredCatsForTab.length > 2 && (
                           <button
                             onClick={() =>
                               onRequestConfirm({
@@ -577,7 +612,8 @@ export const SettingsModal: React.FC<Props> = ({
                         )}
                     </div>
                   </div>
-                ))}
+                );
+              })}
             </SmartScroll>
           </div>
         </div>
@@ -653,55 +689,71 @@ export const SettingsModal: React.FC<Props> = ({
               ))}
             </div>
 
-            <SmartScroll className="flex-1" innerClassName="space-y-2 pr-0.5">
-              {data.paymentMethods.map((pm) => (
-                <div
-                  key={pm.id}
-                  onClick={() => {
-                    setEditingPmId(pm.id);
-                    setNewPmName(pm.name);
-                    setNewPmColor(pm.color);
-                  }}
-                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl cursor-pointer transition-colors ${
-                    editingPmId === pm.id
-                      ? 'bg-[var(--accent)]/12 ring-1 ring-[var(--accent)]'
-                      : 'bg-[var(--bg-subtle)]/60'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="w-3.5 h-3.5 rounded-full shrink-0"
-                      style={{ backgroundColor: pm.color }}
-                    />
-                    <span className="text-xs font-semibold truncate">{pm.name}</span>
+            <SmartScroll
+              className="flex-1"
+              innerClassName="space-y-2 pr-0.5"
+              scrollLocked={Boolean(pmDrag.draggingId)}
+            >
+              {data.paymentMethods.map((pm) => {
+                const isDragging = pmDrag.draggingId === pm.id;
+                return (
+                  <div
+                    key={pm.id}
+                    {...pmDrag.getHandlers(pm.id)}
+                    onClick={() => {
+                      if (pmDrag.shouldSuppressClick()) return;
+                      setEditingPmId(pm.id);
+                      setNewPmName(pm.name);
+                      setNewPmColor(pm.color);
+                    }}
+                    style={
+                      isDragging
+                        ? { transform: `translateY(${pmDrag.dragOffsetY}px) scale(1.02)`, zIndex: 30 }
+                        : undefined
+                    }
+                    className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl cursor-pointer transition-shadow select-none ${
+                      isDragging
+                        ? 'bg-[var(--bg-card)] ring-2 ring-[var(--accent)] shadow-lg relative'
+                        : editingPmId === pm.id
+                        ? 'bg-[var(--accent)]/12 ring-1 ring-[var(--accent)]'
+                        : 'bg-[var(--bg-subtle)]/60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-3.5 h-3.5 rounded-full shrink-0"
+                        style={{ backgroundColor: pm.color }}
+                      />
+                      <span className="text-xs font-semibold truncate">{pm.name}</span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                      <span className="text-[10px] text-[var(--text-secondary)] mr-1">点击编辑·长按拖动</span>
+                      {data.paymentMethods.length > 1 && (
+                        <button
+                          onClick={() =>
+                            onRequestConfirm({
+                              title: `确认删除渠道「${pm.name}」？`,
+                              message: '删除后该渠道不再出现在选择列表中，历史账单不受影响。',
+                              onConfirm: () => {
+                                if (editingPmId === pm.id) {
+                                  setEditingPmId(null);
+                                  setNewPmName('');
+                                }
+                                onUpdatePaymentMethods(
+                                  data.paymentMethods.filter((x) => x.id !== pm.id)
+                                );
+                              },
+                            })
+                          }
+                          className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/10 shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <span className="text-[10px] text-[var(--text-secondary)] mr-1">点击编辑</span>
-                    {data.paymentMethods.length > 1 && (
-                      <button
-                        onClick={() =>
-                          onRequestConfirm({
-                            title: `确认删除渠道「${pm.name}」？`,
-                            message: '删除后该渠道不再出现在选择列表中，历史账单不受影响。',
-                            onConfirm: () => {
-                              if (editingPmId === pm.id) {
-                                setEditingPmId(null);
-                                setNewPmName('');
-                              }
-                              onUpdatePaymentMethods(
-                                data.paymentMethods.filter((x) => x.id !== pm.id)
-                              );
-                            },
-                          })
-                        }
-                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/10 shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </SmartScroll>
           </div>
         </div>

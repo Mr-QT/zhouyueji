@@ -215,11 +215,15 @@ export const App: React.FC = () => {
           }
         }
         const shouldAffectPocket =
-          isPocketMode || (oldTx && typeof oldTx.affectedPocketDelta === 'number');
+          isPocketMode ||
+          txInput.paymentMethodId === 'pm_wechat' ||
+          (oldTx && typeof oldTx.affectedPocketDelta === 'number');
         const nextPocketDelta = shouldAffectPocket
-          ? txInput.type === 'income'
-            ? Number(txInput.amount.toFixed(2))
-            : Number((-txInput.amount).toFixed(2))
+          ? isPocketMode || txInput.paymentMethodId === 'pm_wechat'
+            ? txInput.type === 'income'
+              ? Number(txInput.amount.toFixed(2))
+              : Number((-txInput.amount).toFixed(2))
+            : undefined
           : undefined;
         if (nextPocketDelta !== undefined) {
           workingPocketBal = Number((workingPocketBal + nextPocketDelta).toFixed(2));
@@ -239,11 +243,12 @@ export const App: React.FC = () => {
         workingAccounts = deducted.accounts;
         nextTxs = prev.transactions.map((t) => (t.id === existingId ? deducted.tx : t));
       } else {
-        const nextPocketDelta = isPocketMode
-          ? txInput.type === 'income'
-            ? Number(txInput.amount.toFixed(2))
-            : Number((-txInput.amount).toFixed(2))
-          : undefined;
+        const nextPocketDelta =
+          isPocketMode || txInput.paymentMethodId === 'pm_wechat'
+            ? txInput.type === 'income'
+              ? Number(txInput.amount.toFixed(2))
+              : Number((-txInput.amount).toFixed(2))
+            : undefined;
         if (nextPocketDelta !== undefined) {
           workingPocketBal = Number((workingPocketBal + nextPocketDelta).toFixed(2));
         }
@@ -687,8 +692,8 @@ export const App: React.FC = () => {
     setData((prev) => ({ ...prev, budgetPhase }));
     showToast(
       budgetPhase === 'pocket'
-        ? '已切换至「无生活费 · 零钱模式」'
-        : '已切换至「有生活费 · 周预算模式」'
+        ? '已切换至「零钱模式」'
+        : '已切换至「预算模式」'
     );
   };
 

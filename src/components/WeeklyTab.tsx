@@ -229,7 +229,7 @@ export const WeeklyTab: React.FC<Props> = ({
                   : 'text-[var(--text-secondary)]'
               }`}
             >
-              有生活费
+              预算模式
             </button>
             <button
               type="button"

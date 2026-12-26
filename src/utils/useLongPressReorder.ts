@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { triggerKeyHaptic } from './dateAndMoney';
 
 /**
@@ -23,6 +23,19 @@ export function useLongPressReorder<T extends { id: string }>(
   const suppressClickRef = useRef(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+
+  // Non-passive global touchmove blocker while actively dragging a card
+  // (React synthetic onTouchMove is passive in Chromium/Android WebView, so native listener is required!)
+  useEffect(() => {
+    if (!draggingId) return;
+    const blockScroll = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    window.addEventListener('touchmove', blockScroll, { passive: false });
+    return () => {
+      window.removeEventListener('touchmove', blockScroll);
+    };
+  }, [draggingId]);
 
   const clearTimer = () => {
     if (timerRef.current !== null) {

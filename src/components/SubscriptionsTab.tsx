@@ -547,7 +547,11 @@ export const SubscriptionsTab: React.FC<Props> = ({
       </div>
 
       {/* SmartScroll Body: Zero scroll when empty/fits; auto-scrolls when items grow */}
-      <SmartScroll className="flex-1 px-4" innerClassName="pb-3 space-y-3.5">
+      <SmartScroll
+        className="flex-1 px-4"
+        innerClassName="pb-3 space-y-3.5"
+        scrollLocked={Boolean(draggingId)}
+      >
 
       {/* Summary Hero Card */}
       <div className="rounded-3xl bg-gradient-to-br from-[#5B6EE1] to-[#7B8CE8] text-white p-5 shadow-md space-y-4">
