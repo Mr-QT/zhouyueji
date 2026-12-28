@@ -26,8 +26,10 @@ import {
   deductBalanceForTx,
   formatDateYMD,
   formatMonthYM,
+  getEffectiveWeekBudget,
   getWeekRange,
   loadAppData,
+  parseYMD,
   revertBalanceForTx,
   saveAppData,
   syncSavingsReminderToNative,
@@ -195,7 +197,7 @@ export const App: React.FC = () => {
     }
   };
 
-  /** Reversible Balance-Aware & Pocket-Money-Aware Save Transaction + Inherit Last Payment Channel */
+  /** Reversible Balance-Aware, Pocket-Money-Aware & Per-Week-Budget-Aware Save Transaction */
   const handleSaveTransaction = (
     txInput: Omit<Transaction, 'id' | 'createdAt'>,
     existingId?: string
@@ -203,8 +205,32 @@ export const App: React.FC = () => {
     setData((prev) => {
       let workingAccounts = prev.balanceAccounts;
       let workingPocketBal = prev.pocketMoney.balance;
+      let workingOverrides = { ...(prev.budgets.weeklyOverrides || {}) };
       let nextTxs = prev.transactions;
       const isPocketMode = prev.budgetPhase === 'pocket';
+
+      const resolveIncomeDest = (tx: { type: string; incomeDestination?: string; categoryId: string }) => {
+        if (tx.type !== 'income') return undefined;
+        if (isPocketMode) return 'pocket';
+        if (tx.incomeDestination === 'budget' || tx.incomeDestination === 'pocket') {
+          return tx.incomeDestination;
+        }
+        return tx.categoryId === 'inc_allowance' ? 'budget' : 'pocket';
+      };
+
+      const adjustWeekOverrideForBudgetIncome = (dateStr: string, delta: number) => {
+        if (!delta) return;
+        const wkStart = getWeekRange(parseYMD(dateStr)).startStr;
+        const existingOv = workingOverrides[wkStart];
+        if (existingOv) {
+          workingOverrides[wkStart] = {
+            ...existingOv,
+            weeklyTotal: Math.max(0, Number((existingOv.weeklyTotal + delta).toFixed(2))),
+          };
+        }
+      };
+
+      const nextIncomeDest = resolveIncomeDest(txInput);
 
       if (existingId) {
         const oldTx = prev.transactions.find((t) => t.id === existingId);
@@ -213,9 +239,15 @@ export const App: React.FC = () => {
           if (typeof oldTx.affectedPocketDelta === 'number') {
             workingPocketBal = Number((workingPocketBal - oldTx.affectedPocketDelta).toFixed(2));
           }
+          if (oldTx.type === 'income' && oldTx.incomeDestination === 'budget') {
+            adjustWeekOverrideForBudgetIncome(oldTx.date, -oldTx.amount);
+          }
         }
+
         const affectsPocketNow =
-          isPocketMode || txInput.type === 'income' || txInput.paymentMethodId === 'pm_wechat';
+          txInput.type === 'income'
+            ? nextIncomeDest === 'pocket'
+            : isPocketMode || txInput.paymentMethodId === 'pm_wechat';
         const nextPocketDelta = affectsPocketNow
           ? txInput.type === 'income'
             ? Number(txInput.amount.toFixed(2))
@@ -224,10 +256,14 @@ export const App: React.FC = () => {
         if (nextPocketDelta !== undefined) {
           workingPocketBal = Number((workingPocketBal + nextPocketDelta).toFixed(2));
         }
+        if (txInput.type === 'income' && nextIncomeDest === 'budget') {
+          adjustWeekOverrideForBudgetIncome(txInput.date, txInput.amount);
+        }
 
         const updatedRaw: Transaction = {
           ...(oldTx || { id: existingId, createdAt: Date.now() }),
           ...txInput,
+          incomeDestination: nextIncomeDest,
           affectedPocketDelta: nextPocketDelta,
         };
         const deducted = deductBalanceForTx(
@@ -239,19 +275,26 @@ export const App: React.FC = () => {
         workingAccounts = deducted.accounts;
         nextTxs = prev.transactions.map((t) => (t.id === existingId ? deducted.tx : t));
       } else {
-        const nextPocketDelta =
-          isPocketMode || txInput.type === 'income' || txInput.paymentMethodId === 'pm_wechat'
-            ? txInput.type === 'income'
-              ? Number(txInput.amount.toFixed(2))
-              : Number((-txInput.amount).toFixed(2))
-            : undefined;
+        const affectsPocketNow =
+          txInput.type === 'income'
+            ? nextIncomeDest === 'pocket'
+            : isPocketMode || txInput.paymentMethodId === 'pm_wechat';
+        const nextPocketDelta = affectsPocketNow
+          ? txInput.type === 'income'
+            ? Number(txInput.amount.toFixed(2))
+            : Number((-txInput.amount).toFixed(2))
+          : undefined;
         if (nextPocketDelta !== undefined) {
           workingPocketBal = Number((workingPocketBal + nextPocketDelta).toFixed(2));
+        }
+        if (txInput.type === 'income' && nextIncomeDest === 'budget') {
+          adjustWeekOverrideForBudgetIncome(txInput.date, txInput.amount);
         }
 
         const createdRaw: Transaction = {
           ...txInput,
           id: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          incomeDestination: nextIncomeDest,
           affectedPocketDelta: nextPocketDelta,
           createdAt: Date.now(),
         };
@@ -269,6 +312,10 @@ export const App: React.FC = () => {
         ...prev,
         lastPaymentMethodId: txInput.paymentMethodId || prev.lastPaymentMethodId,
         balanceAccounts: workingAccounts,
+        budgets: {
+          ...prev.budgets,
+          weeklyOverrides: workingOverrides,
+        },
         pocketMoney: {
           ...prev.pocketMoney,
           balance: workingPocketBal,
@@ -289,9 +336,24 @@ export const App: React.FC = () => {
         target && typeof target.affectedPocketDelta === 'number'
           ? Number((prev.pocketMoney.balance - target.affectedPocketDelta).toFixed(2))
           : prev.pocketMoney.balance;
+      const workingOverrides = { ...(prev.budgets.weeklyOverrides || {}) };
+      if (target && target.type === 'income' && target.incomeDestination === 'budget') {
+        const wkStart = getWeekRange(parseYMD(target.date)).startStr;
+        const ov = workingOverrides[wkStart];
+        if (ov) {
+          workingOverrides[wkStart] = {
+            ...ov,
+            weeklyTotal: Math.max(0, Number((ov.weeklyTotal - target.amount).toFixed(2))),
+          };
+        }
+      }
       return {
         ...prev,
         balanceAccounts: restoredAccounts,
+        budgets: {
+          ...prev.budgets,
+          weeklyOverrides: workingOverrides,
+        },
         pocketMoney: {
           ...prev.pocketMoney,
           balance: restoredPocket,
@@ -794,7 +856,12 @@ export const App: React.FC = () => {
     showToast('已清空全部记录，现在可以开始正式记账啦');
   };
 
+  const anchorWeek = getWeekRange(weekAnchor);
+  const anchorWeekLabel = `${anchorWeek.startStr.slice(5).replace('-', '/')}-${anchorWeek.endStr.slice(5).replace('-', '/')}`;
+  const anchorWeekBudget = getEffectiveWeekBudget(data, anchorWeek.startStr, anchorWeek.endStr);
+
   const curWeek = getWeekRange(new Date());
+  const curWeekBudget = getEffectiveWeekBudget(data, curWeek.startStr, curWeek.endStr);
   const curWeekDailySpent = data.transactions
     .filter(
       (t) =>
@@ -806,8 +873,8 @@ export const App: React.FC = () => {
     )
     .reduce((s, t) => s + t.amount, 0);
   const weeklyUnspentBuffer =
-    data.budgets.weeklyTotal > curWeekDailySpent
-      ? Number((data.budgets.weeklyTotal - curWeekDailySpent).toFixed(2))
+    curWeekBudget.weeklyTotal > curWeekDailySpent
+      ? Number((curWeekBudget.weeklyTotal - curWeekDailySpent).toFixed(2))
       : 0;
 
   return (
@@ -991,6 +1058,10 @@ export const App: React.FC = () => {
         onClose={() => setIsBudgetModalOpen(false)}
         budgets={data.budgets}
         categories={data.categories}
+        weekStartStr={anchorWeek.startStr}
+        weekLabel={anchorWeekLabel}
+        effectiveWeekTotal={anchorWeekBudget.weeklyTotal}
+        effectiveCategoryWeekly={anchorWeekBudget.categoryWeekly}
         onSaveBudgets={handleUpdateBudgets}
         onRequestConfirm={setConfirmState}
         onShowToast={showToast}

@@ -21,6 +21,7 @@ import {
   formatDateYMD,
   formatMoney,
   formatMonthYM,
+  getEffectiveWeekBudget,
   getRemainingDaysInWeek,
   getUnifiedChannels,
   getWeekRange,
@@ -131,12 +132,12 @@ export const WeeklyTab: React.FC<Props> = ({
   const pocketMin = data.pocketMoney?.minThreshold ?? 500;
   const isPocketLow = isPocketMode && pocketMin > 0 && pocketBal <= pocketMin;
 
-  // In Allowance mode: weekly income (e.g. small red packets) is ALSO added into this week's available budget!
-  const weeklyBudgetBase = data.budgets.weeklyTotal;
-  const weeklyBudget =
-    !isPocketMode && weeklyBudgetBase > 0
-      ? Number((weeklyBudgetBase + totalIncome).toFixed(2))
-      : weeklyBudgetBase;
+  // Per-week independent budget: uses this week's manual override, else this week's budget-destined income (e.g. 生活费), else default weekly budget!
+  const effectiveWeekBudget = useMemo(
+    () => getEffectiveWeekBudget(data, week.startStr, week.endStr),
+    [data, week]
+  );
+  const weeklyBudget = effectiveWeekBudget.weeklyTotal;
   const budgetUsed = dailyOnlyExpense;
   const budgetPct = weeklyBudget > 0 ? Math.min(100, (budgetUsed / weeklyBudget) * 100) : 0;
   const isOverBudget = !isPocketMode && !customRange && weeklyBudget > 0 && budgetUsed > weeklyBudget;
@@ -424,7 +425,7 @@ export const WeeklyTab: React.FC<Props> = ({
                   )}
                   {totalIncome > 0 && (
                     <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                      含红包/收入 +{formatMoney(totalIncome)}
+                      本周收入 +{formatMoney(totalIncome)}
                     </div>
                   )}
                 </div>
@@ -445,9 +446,19 @@ export const WeeklyTab: React.FC<Props> = ({
                     />
                   </div>
                   <div className="flex justify-between text-[11px] text-[var(--text-secondary)]">
-                    <span>已用 {Math.round((budgetUsed / weeklyBudget) * 100)}%</span>
                     <span>
-                      本周可用预算 {formatMoney(weeklyBudget, 'CNY', false)}
+                      已用 {Math.round((budgetUsed / weeklyBudget) * 100)}%
+                      <span className="ml-1.5 opacity-80">
+                        ·{' '}
+                        {effectiveWeekBudget.source === 'income'
+                          ? '来自本周生活费'
+                          : effectiveWeekBudget.source === 'override'
+                          ? '该周独立预算'
+                          : '默认周预算'}
+                      </span>
+                    </span>
+                    <span>
+                      本周预算 {formatMoney(weeklyBudget, 'CNY', false)}
                     </span>
                   </div>
                 </div>
@@ -593,6 +604,21 @@ export const WeeklyTab: React.FC<Props> = ({
                           {tx.subscriptionId && (
                             <span className="px-1.5 py-0.5 rounded-md bg-[var(--accent)]/12 text-[var(--accent)] text-[10px] font-semibold shrink-0">
                               自动扣费
+                            </span>
+                          )}
+                          {tx.type === 'income' && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${
+                                tx.incomeDestination === 'budget' ||
+                                (!tx.incomeDestination && tx.categoryId === 'inc_allowance')
+                                  ? 'bg-[var(--accent)]/12 text-[var(--accent)]'
+                                  : 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              {tx.incomeDestination === 'budget' ||
+                              (!tx.incomeDestination && tx.categoryId === 'inc_allowance')
+                                ? '入预算'
+                                : '入零钱'}
                             </span>
                           )}
                           {ch && (

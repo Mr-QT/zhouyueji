@@ -3,6 +3,7 @@ import { X, CalendarClock, SlidersHorizontal } from 'lucide-react';
 import { AppData, Category } from '../types';
 import {
   formatMoney,
+  getEffectiveWeekBudget,
   getRemainingDaysInWeek,
   getWeekRange,
 } from '../utils/dateAndMoney';
@@ -52,20 +53,25 @@ export const DailyAllowanceModal: React.FC<Props> = ({
     return { dailySpentTotal: Number(total.toFixed(2)), spentByCat: byCat };
   }, [data.transactions, week]);
 
-  const weeklyTotal = data.budgets.weeklyTotal;
+  const effectiveBudget = useMemo(
+    () => getEffectiveWeekBudget(data, week.startStr, week.endStr),
+    [data, week]
+  );
+
+  const weeklyTotal = effectiveBudget.weeklyTotal;
   const remainingTotal = Math.max(0, Number((weeklyTotal - dailySpentTotal).toFixed(2)));
   const dailyAvailableTotal = Number((remainingTotal / remainingDays).toFixed(2));
 
   const categoryBreakdown = useMemo(() => {
     const allIds = new Set([
-      ...Object.keys(data.budgets.categoryWeekly),
+      ...Object.keys(effectiveBudget.categoryWeekly),
       ...Object.keys(spentByCat),
     ]);
     return Array.from(allIds)
       .map((catId) => {
         const cat = catMap.get(catId);
         if (!cat || cat.id === 'exp_subscription') return null;
-        const limit = data.budgets.categoryWeekly[catId] || 0;
+        const limit = effectiveBudget.categoryWeekly[catId] || 0;
         const spent = Number((spentByCat[catId] || 0).toFixed(2));
         if (limit <= 0 && spent <= 0) return null;
         const rem = Math.max(0, Number((limit - spent).toFixed(2)));
@@ -84,7 +90,7 @@ export const DailyAllowanceModal: React.FC<Props> = ({
       over: boolean;
       pct: number;
     }[];
-  }, [data.budgets.categoryWeekly, spentByCat, catMap, remainingDays]);
+  }, [effectiveBudget.categoryWeekly, spentByCat, catMap, remainingDays]);
 
   if (!isOpen) return null;
 

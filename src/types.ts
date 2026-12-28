@@ -14,6 +14,8 @@ export type MonthlyCalcMode = 'actual' | 'amortized';
 
 export type BudgetPhaseMode = 'allowance' | 'pocket';
 
+export type IncomeDestination = 'budget' | 'pocket';
+
 export interface PocketMoneyConfig {
   balance: number;
   minThreshold: number;
@@ -83,6 +85,8 @@ export interface Transaction {
   deductedNativeAmount?: number;
   /** Signed delta applied to pocketMoney.balance when created/edited in pocket mode (for exact rollback) */
   affectedPocketDelta?: number;
+  /** For income transactions: 'budget' counts toward that week's budget; 'pocket' deposits into pocketMoney */
+  incomeDestination?: IncomeDestination;
   subscriptionId?: string;
   billingPeriodKey?: string;
   createdAt: number;
@@ -117,10 +121,17 @@ export interface SubscriptionItem {
   createdAt: number;
 }
 
+export interface WeekBudgetOverride {
+  weeklyTotal: number;
+  categoryWeekly: Record<string, number>;
+}
+
 export interface BudgetConfig {
   weeklyTotal: number;
   monthlyTotal: number;
   categoryWeekly: Record<string, number>;
+  /** Per-week independent budget overrides keyed by week Monday YYYY-MM-DD */
+  weeklyOverrides?: Record<string, WeekBudgetOverride>;
 }
 
 export interface ExchangeRateConfig {

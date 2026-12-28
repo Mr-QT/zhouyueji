@@ -12,6 +12,10 @@ interface Props {
   onClose: () => void;
   budgets: BudgetConfig;
   categories: Category[];
+  weekStartStr: string;
+  weekLabel: string;
+  effectiveWeekTotal: number;
+  effectiveCategoryWeekly: Record<string, number>;
   onSaveBudgets: (next: BudgetConfig) => void;
   onRequestConfirm?: (cfg: ConfirmState) => void;
   onShowToast: (msg: string) => void;
@@ -22,13 +26,18 @@ export const BudgetModal: React.FC<Props> = ({
   onClose,
   budgets,
   categories,
+  weekStartStr,
+  weekLabel,
+  effectiveWeekTotal,
+  effectiveCategoryWeekly,
   onSaveBudgets,
   onRequestConfirm,
   onShowToast,
 }) => {
   useBackClose(isOpen, onClose);
 
-  const [weeklyTotalStr, setWeeklyTotalStr] = useState(String(budgets.weeklyTotal || 350));
+  const [scope, setScope] = useState<'this_week' | 'default'>('this_week');
+  const [weeklyTotalStr, setWeeklyTotalStr] = useState(String(effectiveWeekTotal || 350));
   const [monthlyTotalStr, setMonthlyTotalStr] = useState(String(budgets.monthlyTotal || 1800));
   const [catBudgets, setCatBudgets] = useState<Record<string, number>>({});
 
@@ -39,20 +48,31 @@ export const BudgetModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    const wTotal = budgets.weeklyTotal || 0;
+    setScope('this_week');
+    const wTotal = effectiveWeekTotal || 0;
     setWeeklyTotalStr(String(wTotal || ''));
     setMonthlyTotalStr(String(budgets.monthlyTotal || ''));
-    const existingSum = Object.values(budgets.categoryWeekly).reduce((s, v) => s + (v || 0), 0);
+    const existingSum = Object.values(effectiveCategoryWeekly).reduce((s, v) => s + (v || 0), 0);
     if (wTotal > 0 && existingSum === 0) {
       setCatBudgets(allocateMealFirstBudgets(wTotal, categories));
     } else {
-      setCatBudgets({ ...budgets.categoryWeekly });
+      setCatBudgets({ ...effectiveCategoryWeekly });
     }
-  }, [isOpen, budgets, categories]);
+  }, [isOpen, budgets, categories, effectiveWeekTotal, effectiveCategoryWeekly]);
+
+  const handleSwitchScope = (nextScope: 'this_week' | 'default') => {
+    setScope(nextScope);
+    if (nextScope === 'default') {
+      setWeeklyTotalStr(String(budgets.weeklyTotal || ''));
+      setCatBudgets({ ...budgets.categoryWeekly });
+    } else {
+      setWeeklyTotalStr(String(effectiveWeekTotal || ''));
+      setCatBudgets({ ...effectiveCategoryWeekly });
+    }
+  };
 
   const weeklyCap = Math.max(0, Number(parseFloat(weeklyTotalStr) || 0));
 
-  // Real-time allocated & remaining calculation across ALL categories
   const totalAllocated = useMemo(() => {
     const sum = Object.values(catBudgets).reduce((s, val) => s + (Number(val) || 0), 0);
     return Number(sum.toFixed(2));
@@ -61,13 +81,9 @@ export const BudgetModal: React.FC<Props> = ({
   const remainingToAllocate = Number((weeklyCap - totalAllocated).toFixed(2));
   const isOverCap = weeklyCap > 0 && remainingToAllocate < 0;
 
-  const handleWeeklyCapChange = (valStr: string) => {
-    setWeeklyTotalStr(valStr);
-  };
-
   const handleSmartMealAllocate = () => {
     if (weeklyCap <= 0) {
-      onShowToast('请先输入每周日常总预算金额');
+      onShowToast('请先输入每周总预算金额');
       return;
     }
     setCatBudgets(allocateMealFirstBudgets(weeklyCap, categories));
@@ -99,20 +115,44 @@ export const BudgetModal: React.FC<Props> = ({
         }
       });
     }
-    const nextConfig: BudgetConfig = {
-      weeklyTotal: weeklyCap,
-      monthlyTotal: Math.max(0, Number(parseFloat(monthlyTotalStr) || 0)),
-      categoryWeekly: finalCatWeekly,
-    };
+    const nextMonthly = Math.max(0, Number(parseFloat(monthlyTotalStr) || 0));
+    const nextConfig: BudgetConfig =
+      scope === 'this_week'
+        ? {
+            ...budgets,
+            monthlyTotal: nextMonthly,
+            weeklyOverrides: {
+              ...(budgets.weeklyOverrides || {}),
+              [weekStartStr]: {
+                weeklyTotal: weeklyCap,
+                categoryWeekly: finalCatWeekly,
+              },
+            },
+          }
+        : {
+            ...budgets,
+            weeklyTotal: weeklyCap,
+            monthlyTotal: nextMonthly,
+            categoryWeekly: finalCatWeekly,
+          };
+
     const commit = () => {
       onSaveBudgets(nextConfig);
       onClose();
-      onShowToast('预算设置已保存');
+      onShowToast(
+        scope === 'this_week'
+          ? `已独立保存该周 (${weekLabel}) 预算，不影响其他周`
+          : '已更新默认周预算与月总预算'
+      );
     };
+
     if (onRequestConfirm) {
       onRequestConfirm({
-        title: '确认修改预算设置？',
-        message: `周总预算 ¥${weeklyCap}（已分配 ¥${totalAllocated}，剩余机动 ¥${Math.max(0, remainingToAllocate)}），月总预算 ¥${nextConfig.monthlyTotal}。`,
+        title: scope === 'this_week' ? `确认修改该周 (${weekLabel}) 预算？` : '确认修改默认周预算？',
+        message:
+          scope === 'this_week'
+            ? `仅修改 ${weekLabel} 的周预算为 ¥${weeklyCap}（不影响上周与下周）。`
+            : `将以后每周的默认兜底预算设为 ¥${weeklyCap}，月总预算设为 ¥${nextMonthly}。`,
         confirmText: '确认修改',
         variant: 'primary',
         onConfirm: commit,
@@ -137,7 +177,7 @@ export const BudgetModal: React.FC<Props> = ({
           <div>
             <h3 className="text-base font-bold">周预算与分类快捷分配</h3>
             <p className="text-[11px] text-[var(--text-secondary)]">
-              双列速览 · 实时计算待分配额度
+              每周独立预算 · 实时计算待分配额度
             </p>
           </div>
           <button
@@ -148,16 +188,42 @@ export const BudgetModal: React.FC<Props> = ({
           </button>
         </div>
 
+        {/* Scope Selector: This Week Independent vs Global Default */}
+        <div className="grid grid-cols-2 rounded-2xl bg-[var(--bg-subtle)] p-1 text-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => handleSwitchScope('this_week')}
+            className={`py-1.5 rounded-xl font-bold transition-all ${
+              scope === 'this_week'
+                ? 'bg-[var(--bg-card)] text-[var(--accent)] shadow-2xs'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            仅调该周 ({weekLabel})
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchScope('default')}
+            className={`py-1.5 rounded-xl font-bold transition-all ${
+              scope === 'default'
+                ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-2xs'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            设为以后默认周预算
+          </button>
+        </div>
+
         {/* Weekly & Monthly Total Inputs */}
         <div className="grid grid-cols-2 gap-2 shrink-0">
           <div>
             <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
-              每周总预算上限 (¥)
+              {scope === 'this_week' ? '该周总预算上限 (¥)' : '默认周预算上限 (¥)'}
             </label>
             <input
               type="number"
               value={weeklyTotalStr}
-              onChange={(e) => handleWeeklyCapChange(e.target.value)}
+              onChange={(e) => setWeeklyTotalStr(e.target.value)}
               placeholder="如 350"
               className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-sm font-extrabold outline-none"
             />
@@ -262,7 +328,7 @@ export const BudgetModal: React.FC<Props> = ({
           disabled={isOverCap}
           className="w-full py-3 rounded-2xl bg-[var(--accent)] disabled:opacity-40 text-white text-sm font-bold shadow-md shrink-0"
         >
-          保存预算设置
+          {scope === 'this_week' ? `保存该周 (${weekLabel}) 预算` : '保存默认周预算'}
         </button>
       </div>
     </div>

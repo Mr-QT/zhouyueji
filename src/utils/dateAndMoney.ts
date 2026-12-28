@@ -366,6 +366,57 @@ export function allocateMealFirstBudgets(
   return result;
 }
 
+export function getEffectiveWeekBudget(
+  data: AppData,
+  weekStartStr: string,
+  weekEndStr: string
+): {
+  weeklyTotal: number;
+  categoryWeekly: Record<string, number>;
+  source: 'override' | 'income' | 'default';
+  budgetIncomeTotal: number;
+} {
+  const budgetIncomeTotal = Number(
+    data.transactions
+      .filter(
+        (t) =>
+          t.type === 'income' &&
+          t.date >= weekStartStr &&
+          t.date <= weekEndStr &&
+          (t.incomeDestination === 'budget' ||
+            (!t.incomeDestination && t.categoryId === 'inc_allowance'))
+      )
+      .reduce((s, t) => s + t.amount, 0)
+      .toFixed(2)
+  );
+
+  const override = data.budgets.weeklyOverrides?.[weekStartStr];
+  if (override) {
+    return {
+      weeklyTotal: override.weeklyTotal,
+      categoryWeekly: override.categoryWeekly,
+      source: 'override',
+      budgetIncomeTotal,
+    };
+  }
+
+  if (budgetIncomeTotal > 0) {
+    return {
+      weeklyTotal: budgetIncomeTotal,
+      categoryWeekly: allocateMealFirstBudgets(budgetIncomeTotal, data.categories),
+      source: 'income',
+      budgetIncomeTotal,
+    };
+  }
+
+  return {
+    weeklyTotal: data.budgets.weeklyTotal,
+    categoryWeekly: data.budgets.categoryWeekly,
+    source: 'default',
+    budgetIncomeTotal: 0,
+  };
+}
+
 export function applyAutoSubscriptionBilling(data: AppData, today: Date = new Date()): AppData {
   const todayYMD = formatDateYMD(today);
   const currentYM = formatMonthYM(today);
@@ -501,6 +552,7 @@ export function createInitialAppData(): AppData {
       weeklyTotal: 350,
       monthlyTotal: 1800,
       categoryWeekly: allocateMealFirstBudgets(350, cats),
+      weeklyOverrides: {},
     },
     exchangeRates: {
       ratesToCNY: { ...DEFAULT_RATES_TO_CNY },

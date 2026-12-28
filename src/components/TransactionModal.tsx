@@ -4,6 +4,7 @@ import {
   BalanceAccount,
   BudgetPhaseMode,
   Category,
+  IncomeDestination,
   PaymentMethod,
   Transaction,
   TransactionType,
@@ -53,6 +54,7 @@ export const TransactionModal: React.FC<Props> = ({
   const [date, setDate] = useState<string>(formatDateYMD(new Date()));
   const [note, setNote] = useState<string>('');
   const [paymentMethodId, setPaymentMethodId] = useState<string>(lastPaymentMethodId || 'pm_wechat');
+  const [incomeDestination, setIncomeDestination] = useState<IncomeDestination>('budget');
 
   // Level-3 Quick-Add Category Modal state
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
@@ -73,6 +75,14 @@ export const TransactionModal: React.FC<Props> = ({
       setDate(editingTx.date);
       setNote(editingTx.note || '');
       setPaymentMethodId(editingTx.paymentMethodId || lastPaymentMethodId || 'pm_wechat');
+      setIncomeDestination(
+        editingTx.incomeDestination ||
+          (budgetPhase === 'pocket'
+            ? 'pocket'
+            : editingTx.categoryId === 'inc_allowance'
+            ? 'budget'
+            : 'pocket')
+      );
     } else {
       setType('expense');
       setAmountStr('');
@@ -81,19 +91,40 @@ export const TransactionModal: React.FC<Props> = ({
       setDate(formatDateYMD(new Date()));
       setNote('');
       setPaymentMethodId(lastPaymentMethodId || 'pm_wechat');
+      setIncomeDestination(budgetPhase === 'pocket' ? 'pocket' : 'budget');
     }
-  }, [isOpen, editingTx, categories, lastPaymentMethodId]);
+  }, [isOpen, editingTx, categories, lastPaymentMethodId, budgetPhase]);
 
   const handleTypeSwitch = (nextType: TransactionType) => {
     triggerKeyHaptic();
     setType(nextType);
     const first = categories.find((c) => c.type === nextType);
-    if (first) setCategoryId(first.id);
+    if (first) {
+      setCategoryId(first.id);
+      if (nextType === 'income') {
+        setIncomeDestination(
+          budgetPhase === 'pocket'
+            ? 'pocket'
+            : first.id === 'inc_allowance'
+            ? 'budget'
+            : 'pocket'
+        );
+      }
+    }
   };
 
   const handleSelectCategory = (cat: Category) => {
     triggerKeyHaptic();
     setCategoryId(cat.id);
+    if (!editingTx && cat.type === 'income') {
+      setIncomeDestination(
+        budgetPhase === 'pocket'
+          ? 'pocket'
+          : cat.id === 'inc_allowance'
+          ? 'budget'
+          : 'pocket'
+      );
+    }
     // Only auto-select a category's default channel if that balance/payment channel actually exists
     if (!editingTx && cat.defaultChannelId) {
       const exists =
@@ -146,6 +177,7 @@ export const TransactionModal: React.FC<Props> = ({
       date,
       note: note.trim(),
       paymentMethodId: paymentMethodId || undefined,
+      incomeDestination: type === 'income' ? incomeDestination : undefined,
       subscriptionId: editingTx?.subscriptionId,
       billingPeriodKey: editingTx?.billingPeriodKey,
       originalAmount: editingTx?.originalAmount,
@@ -209,7 +241,7 @@ export const TransactionModal: React.FC<Props> = ({
                   : 'text-[var(--text-secondary)]'
               }`}
             >
-              {budgetPhase === 'allowance' ? '收入/红包' : '收入入零钱'}
+              {budgetPhase === 'allowance' ? '收入' : '收入'}
             </button>
           </div>
 
@@ -356,6 +388,49 @@ export const TransactionModal: React.FC<Props> = ({
               onQuickAddPaymentMethod={onQuickAddPaymentMethod}
             />
           </div>
+
+          {/* Income Destination Switcher (Budget Mode: 计入本周预算 vs 存入零钱池) */}
+          {type === 'income' && (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-[11px]">
+              <span className="text-[var(--text-secondary)] font-medium shrink-0">收入去向</span>
+              {budgetPhase === 'pocket' ? (
+                <span className="font-bold text-amber-600 dark:text-amber-400">
+                  自动存入零钱池
+                </span>
+              ) : (
+                <div className="flex items-center rounded-lg bg-[var(--bg-card)] p-0.5 gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerKeyHaptic();
+                      setIncomeDestination('budget');
+                    }}
+                    className={`px-2.5 py-1 rounded-md font-bold transition-all ${
+                      incomeDestination === 'budget'
+                        ? 'bg-[var(--accent)] text-white shadow-2xs'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    计入本周预算
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerKeyHaptic();
+                      setIncomeDestination('pocket');
+                    }}
+                    className={`px-2.5 py-1 rounded-md font-bold transition-all ${
+                      incomeDestination === 'pocket'
+                        ? 'bg-amber-500 text-white shadow-2xs'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    存入零钱池
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Note input */}
           <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--bg-subtle)]">
