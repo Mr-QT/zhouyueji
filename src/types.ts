@@ -165,6 +165,7 @@ export interface SavingsConfig {
   targetDreamName?: string;
   targetTotalAmount?: number;
   expectedMonthlyIncome: number;
+  expectedWeeklyIncome?: number;
   records: SavingsRecord[];
   reminder: SavingsReminderConfig;
 }

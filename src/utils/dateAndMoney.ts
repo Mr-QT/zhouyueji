@@ -375,6 +375,7 @@ export function getEffectiveWeekBudget(
   categoryWeekly: Record<string, number>;
   source: 'override' | 'income' | 'default';
   budgetIncomeTotal: number;
+  savingsDeducted: number;
 } {
   const budgetIncomeTotal = Number(
     data.transactions
@@ -390,6 +391,11 @@ export function getEffectiveWeekBudget(
       .toFixed(2)
   );
 
+  const weeklySavingsGoal =
+    data.savings.goalPeriod === 'weekly'
+      ? Math.max(0, data.savings.weeklyGoal || 0)
+      : Math.max(0, Math.round((data.savings.monthlyGoal || 0) / 4.33));
+
   const override = data.budgets.weeklyOverrides?.[weekStartStr];
   if (override) {
     return {
@@ -397,15 +403,21 @@ export function getEffectiveWeekBudget(
       categoryWeekly: override.categoryWeekly,
       source: 'override',
       budgetIncomeTotal,
+      savingsDeducted: 0,
     };
   }
 
   if (budgetIncomeTotal > 0) {
+    const netWeeklyBudget = Math.max(
+      0,
+      Number((budgetIncomeTotal - weeklySavingsGoal).toFixed(2))
+    );
     return {
-      weeklyTotal: budgetIncomeTotal,
-      categoryWeekly: allocateMealFirstBudgets(budgetIncomeTotal, data.categories),
+      weeklyTotal: netWeeklyBudget,
+      categoryWeekly: allocateMealFirstBudgets(netWeeklyBudget, data.categories),
       source: 'income',
       budgetIncomeTotal,
+      savingsDeducted: Math.min(budgetIncomeTotal, weeklySavingsGoal),
     };
   }
 
@@ -414,6 +426,7 @@ export function getEffectiveWeekBudget(
     categoryWeekly: data.budgets.categoryWeekly,
     source: 'default',
     budgetIncomeTotal: 0,
+    savingsDeducted: 0,
   };
 }
 

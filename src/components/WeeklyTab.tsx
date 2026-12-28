@@ -451,7 +451,9 @@ export const WeeklyTab: React.FC<Props> = ({
                       <span className="ml-1.5 opacity-80">
                         ·{' '}
                         {effectiveWeekBudget.source === 'income'
-                          ? '来自本周生活费'
+                          ? effectiveWeekBudget.savingsDeducted > 0
+                            ? `生活费已扣存钱 ¥${effectiveWeekBudget.savingsDeducted}`
+                            : '来自本周生活费'
                           : effectiveWeekBudget.source === 'override'
                           ? '该周独立预算'
                           : '默认周预算'}

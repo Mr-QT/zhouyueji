@@ -77,6 +77,12 @@ export const SavingsVaultModal: React.FC<Props> = ({
     String(data.savings.targetTotalAmount ?? 10000)
   );
   const [incomeStr, setIncomeStr] = useState(String(data.savings.expectedMonthlyIncome || 2000));
+  const [weeklyIncomeStr, setWeeklyIncomeStr] = useState(
+    String(
+      data.savings.expectedWeeklyIncome ??
+        Math.round((data.savings.expectedMonthlyIncome || 2000) / 4.33)
+    )
+  );
 
   const [remEnabled, setRemEnabled] = useState(data.savings.reminder.enabled);
   const [remMode, setRemMode] = useState<'monthly' | 'weekly'>(data.savings.reminder.mode);
@@ -116,13 +122,24 @@ export const SavingsVaultModal: React.FC<Props> = ({
 
   const planCalc = useMemo(() => {
     const inc = Math.max(0, parseFloat(incomeStr) || 0);
+    const weeklyInc = Math.max(0, parseFloat(weeklyIncomeStr) || 0);
     const mGoal = Math.max(0, parseFloat(monthlyGoalStr) || 0);
     const wGoal = Math.max(0, parseFloat(weeklyGoalStr) || 0);
     const effectiveMonthlyGoal = goalPeriod === 'weekly' ? Math.round(wGoal * 4.33) : mGoal;
     const totalTarget = Math.max(0, parseFloat(targetTotalStr) || 0);
-    const availableForMonthAllExpenses = Math.max(0, inc - effectiveMonthlyGoal);
-    const availableForDaily = Math.max(0, inc - effectiveMonthlyGoal - fixedMonthlySubs);
-    const rawWeekly = availableForDaily / 4.33;
+    const weeklyFixedSubs = Number((fixedMonthlySubs / 4.33).toFixed(2));
+
+    let availableForMonthAllExpenses = 0;
+    let rawWeekly = 0;
+    if (goalPeriod === 'weekly') {
+      rawWeekly = Math.max(0, weeklyInc - wGoal - weeklyFixedSubs);
+      availableForMonthAllExpenses = Math.max(0, Math.round((weeklyInc - wGoal) * 4.33));
+    } else {
+      availableForMonthAllExpenses = Math.max(0, inc - effectiveMonthlyGoal);
+      const availableForDaily = Math.max(0, inc - effectiveMonthlyGoal - fixedMonthlySubs);
+      rawWeekly = availableForDaily / 4.33;
+    }
+
     const recWeekly = rawWeekly >= 20 ? Math.floor(rawWeekly / 5) * 5 : Math.round(rawWeekly);
     const remainTotal = Math.max(0, totalTarget - totalSaved);
     const periodsNeeded =
@@ -135,16 +152,26 @@ export const SavingsVaultModal: React.FC<Props> = ({
         : 0;
     return {
       inc,
+      weeklyInc,
       mGoal,
       wGoal,
       totalTarget,
+      weeklyFixedSubs,
       effectiveMonthlyGoal,
       availableForMonthAllExpenses: Math.round(availableForMonthAllExpenses),
-      availableForDaily: Number(availableForDaily.toFixed(2)),
       recWeekly,
       periodsNeeded,
     };
-  }, [incomeStr, monthlyGoalStr, weeklyGoalStr, goalPeriod, targetTotalStr, fixedMonthlySubs, totalSaved]);
+  }, [
+    incomeStr,
+    weeklyIncomeStr,
+    monthlyGoalStr,
+    weeklyGoalStr,
+    goalPeriod,
+    targetTotalStr,
+    fixedMonthlySubs,
+    totalSaved,
+  ]);
 
   if (!isOpen) return null;
 
@@ -208,6 +235,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
       targetDreamName: dreamName.trim() || '心愿存钱目标',
       targetTotalAmount: planCalc.totalTarget,
       expectedMonthlyIncome: planCalc.inc,
+      expectedWeeklyIncome: planCalc.weeklyInc,
     };
     onRequestConfirm({
       title: '确认修改存钱目标？',
@@ -231,6 +259,7 @@ export const SavingsVaultModal: React.FC<Props> = ({
       targetDreamName: dreamName.trim() || '心愿存钱目标',
       targetTotalAmount: planCalc.totalTarget,
       expectedMonthlyIncome: planCalc.inc,
+      expectedWeeklyIncome: planCalc.weeklyInc,
     };
     const nextBudgets: BudgetConfig = {
       weeklyTotal: planCalc.recWeekly,
@@ -607,17 +636,31 @@ export const SavingsVaultModal: React.FC<Props> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
-                    每月生活费 / 总收入 (¥)
-                  </label>
-                  <input
-                    type="number"
-                    value={incomeStr}
-                    onChange={(e) => setIncomeStr(e.target.value)}
-                    className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
-                  />
-                </div>
+                {goalPeriod === 'monthly' ? (
+                  <div>
+                    <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                      每月生活费 / 总收入 (¥)
+                    </label>
+                    <input
+                      type="number"
+                      value={incomeStr}
+                      onChange={(e) => setIncomeStr(e.target.value)}
+                      className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                      每周生活费 (¥)
+                    </label>
+                    <input
+                      type="number"
+                      value={weeklyIncomeStr}
+                      onChange={(e) => setWeeklyIncomeStr(e.target.value)}
+                      className="w-full min-w-0 px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] text-sm font-bold outline-none"
+                    />
+                  </div>
+                )}
                 {goalPeriod === 'monthly' ? (
                   <div>
                     <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
@@ -652,14 +695,33 @@ export const SavingsVaultModal: React.FC<Props> = ({
                 <span>预算与达成周期推算</span>
               </div>
               <div className="space-y-1 text-[var(--text-secondary)]">
-                <div className="flex justify-between">
-                  <span>折合月存款目标</span>
-                  <span className="font-semibold text-emerald-600">¥{planCalc.effectiveMonthlyGoal}/月</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>减去生效中自动扣费（月均）</span>
-                  <span className="font-semibold text-[var(--accent)]">-¥{fixedMonthlySubs}</span>
-                </div>
+                {goalPeriod === 'weekly' ? (
+                  <>
+                    <div className="flex justify-between">
+                      <span>每周生活费</span>
+                      <span className="font-semibold text-[var(--text-primary)]">¥{planCalc.weeklyInc}/周</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>减去每周定存目标</span>
+                      <span className="font-semibold text-emerald-600">-¥{planCalc.wGoal}/周</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>减去自动扣费（折合每周）</span>
+                      <span className="font-semibold text-[var(--accent)]">-¥{planCalc.weeklyFixedSubs}/周</span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex justify-between">
+                      <span>每月定存目标</span>
+                      <span className="font-semibold text-emerald-600">¥{planCalc.effectiveMonthlyGoal}/月</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>减去生效中自动扣费（月均）</span>
+                      <span className="font-semibold text-[var(--accent)]">-¥{fixedMonthlySubs}</span>
+                    </div>
+                  </>
+                )}
                 {planCalc.totalTarget > 0 && planCalc.periodsNeeded > 0 && (
                   <div className="flex justify-between text-[var(--text-primary)]">
                     <span>达成「{dreamName || '心愿目标'}」预计还需</span>

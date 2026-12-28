@@ -1,9 +1,9 @@
 {
-    "version":  "1.8.0",
+    "version":  "1.8.1",
     "versionCode":  6,
     "minNativeCode":  6,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.8.0/web-bundle-v1.8.0.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.8.0/zhouyueji-v1.8.0.apk",
-    "notes":  "1. 每周预算升级为独立按周管理：本周收到「生活费」等计入预算的收入后自动设为该周预算（三餐额度按比例同步），首页「调预算」支持「仅调该周」与「设为以后默认周预算」，修改本周不再影响上周和下周；2. 预算模式下记账页「收入」新增去向快捷开关（「计入本周预算」/「存入零钱池」）：生活费默认入本周预算（不重复进零钱），红包/兼职/退款默认存入零钱池并可一键切换，账单列表清晰标注「入预算」/「入零钱」。",
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.8.1/web-bundle-v1.8.1.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.8.1/zhouyueji-v1.8.1.apk",
+    "notes":  "1. 本周收到「生活费」等计入预算的收入时，自动先扣减存钱小金库的每周存钱目标（按月目标则自动折算为每周），剩余金额作为本周可用预算，首页清晰提示「生活费已扣存钱 ¥X」；2. 存钱小金库「目标与预算」切至「按每周定存目标」时，输入项同步切换为「每周生活费」，直接按「每周生活费 - 每周定存 - 自动扣费周均」推算推荐周预算。",
     "publishedAt":  "2026-12-28"
 }
