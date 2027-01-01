@@ -1,9 +1,0 @@
-{
-    "version":  "1.8.1",
-    "versionCode":  6,
-    "minNativeCode":  6,
-    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.8.1/web-bundle-v1.8.1.zip",
-    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.8.1/zhouyueji-v1.8.1.apk",
-    "notes":  "1. 本周收到「生活费」等计入预算的收入时，自动先扣减存钱小金库的每周存钱目标（按月目标则自动折算为每周），剩余金额作为本周可用预算，首页清晰提示「生活费已扣存钱 ¥X」；2. 存钱小金库「目标与预算」切至「按每周定存目标」时，输入项同步切换为「每周生活费」，直接按「每周生活费 - 每周定存 - 自动扣费周均」推算推荐周预算。",
-    "publishedAt":  "2026-12-28"
-}
