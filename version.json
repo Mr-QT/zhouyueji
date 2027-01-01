@@ -1,0 +1,9 @@
+{
+    "version":  "1.9.0",
+    "versionCode":  6,
+    "minNativeCode":  6,
+    "bundleUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.9.0/web-bundle-v1.9.0.zip",
+    "apkUrl":  "https://github.com/Mr-QT/zhouyueji/releases/download/v1.9.0/zhouyueji-v1.9.0.apk",
+    "notes":  "新增独立「零星记账本」功能（主页顶部右上角笔记本小图标进入）：纯独立记账单元，完全不计入周预算、零钱池与主统计；支持随手记支出/收入、顶部实时统计未结支出/收入/净额、一键勾选已结清、点击修改（含二次确认）与删除确认，并随 JSON 备份一起保存。",
+    "publishedAt":  "2027-01-01"
+}
